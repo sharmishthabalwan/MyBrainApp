@@ -1,0 +1,43 @@
+# macOS
+.DS_Store
+.AppleDouble
+
+# Xcode local state and generated builds
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+*.xcresult
+
+# Swift Package Manager generated content; retain Package.resolved
+.build/
+.swiftpm/
+
+# Signing and credentials
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.key
+.env
+.env.*
+!.env.example
+Secrets.xcconfig
+
+# Private runtime data and local exports; synthetic fixtures belong in Tests/Fixtures
+PrivateData/
+LocalExports/
+LocalBackups/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+
+# Retain shared Xcode projects, workspaces, schemes, assets and source files
