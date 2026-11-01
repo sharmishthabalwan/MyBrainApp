@@ -12,7 +12,7 @@ The owner's explicit task and approved review scope govern execution. Do not sil
 
 ## Current boundary
 
-The current task is setup only. Do not create application code. Stop after setup and wait for the owner's review. A subsequent milestone requires the owner's authorization; completing one checkpoint does not authorize the next.
+Setup is complete; the current task is tool verification and implementation planning only. Read `Documentation/IMPLEMENTATION_PLAN.md` for the latest proposal. Do not create application code. Stop for approval of the plan before starting checkpoint 2. A subsequent milestone requires the owner's authorization; completing one checkpoint does not authorize the next.
 
 ## Working agreement
 

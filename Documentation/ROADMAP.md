@@ -2,6 +2,8 @@
 
 Date: 1 November 2026. Status: proposed scope, awaiting owner review.
 
+Update: setup committed locally as `a2b4706`. Xcode 27.2 is now installed and selected; iOS Simulator downloads remain pending. See the [implementation plan](IMPLEMENTATION_PLAN.md) for the current tool recheck and proposed storage/screens. The setup evidence below records the original checks.
+
 ## Relationship to the draft PRD
 
 The [original PRD](../personal_knowledge_app_requirements_and_roadmap.md) remains unchanged and authoritative as a draft product vision. Its M0–M6 gates cover a much larger dependable release. Today's proposal is a deliberately limited iPhone prototype, not completion of M0 or M1. Deferrals do not remove P0 requirements.
@@ -20,7 +22,7 @@ Delivery today depends on full Xcode, an installed iPhone Simulator runtime and 
 
 ## Review checkpoints
 
-Stop after each checkpoint and wait for owner review. Only checkpoint 1 is currently authorized.
+Stop after each checkpoint and wait for owner review. Checkpoint 1 is complete; planning is authorized, and implementation awaits approval.
 
 | Checkpoint | Deliverable for review | Evidence required |
 | --- | --- | --- |
@@ -49,7 +51,7 @@ Swift's first execution attempt was blocked by the sandbox's default module-cach
 ## Decisions for the owner
 
 1. Approve or adjust the text-only MVP and checkpoint sequence. Recommendation: prove dependable local text capture first; add voice in a later reviewed increment.
-2. Authorize installation/configuration of full Xcode and an iPhone Simulator runtime, or provide an existing Xcode location. No installation, download or developer-directory change has been performed.
+2. Xcode installation is now complete; the owner is finishing the iOS Simulator download. Verify an iPhone simulator can boot before implementation. No installation, download or developer-directory change was performed by the agent.
 3. Before implementation, confirm the actual iOS version on the intended iPhone (the PRD names iPhone 15 Pro Max) and whether it is available for testing. Choose the minimum deployment target from verified SDK/device information.
 
 Audio retention, speech languages, AI consent/provider, collection rules, sync/recovery policies, licensing and commercial direction remain open in the PRD. They do not block reviewing a local text-only prototype. No paid developer enrollment or service purchase is authorized or assumed.
