@@ -41,3 +41,6 @@ LocalBackups/
 *.sqlite3
 
 # Retain shared Xcode projects, workspaces, schemes, assets and source files
+
+# Local vault/editor configuration; keep personal workspace state out of Git
+.obsidian/

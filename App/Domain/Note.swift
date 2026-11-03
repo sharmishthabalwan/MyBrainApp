@@ -1,0 +1,50 @@
+import Foundation
+
+struct Note: Identifiable, Equatable, Sendable {
+    let id: UUID
+    var title: String
+    var content: String
+    let capturedText: String
+    let sourceURLs: [String]
+    let createdAt: Date
+    let updatedAt: Date
+    let captureMethod: String
+    let sourcePlatform: String
+    let revision: Int64
+    let schemaVersion: Int64
+    let capturePayloadDigest: String?
+    var audio: AudioAsset? = nil
+
+    var hasTitle: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var displayTitle: String {
+        hasTitle ? title : (audio != nil && content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Audio recording" : content)
+    }
+
+    var previewText: String {
+        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let audio { return "Audio recording · " + audio.durationLabel }
+        let prefix = content.prefix(280)
+        return String(prefix) + (prefix.endIndex < content.endIndex ? "…" : "")
+    }
+
+    var accessibilitySummary: String {
+        hasTitle ? title + ". " + previewText : previewText
+    }
+}
+
+enum NoteStoreError: LocalizedError, Equatable {
+    case emptyContent, conflict, missingNote, invalidData, storeUnavailable, saveFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyContent: "Write or paste some text before saving."
+        case .conflict: "This note changed since you opened it. Your draft is still here. Copy your changes before reopening the latest note."
+        case .missingNote: "This note could not be found. Your draft is still here."
+        case .invalidData: "Some saved data could not be read. Your library has not been reset."
+        case .storeUnavailable: "Your library could not be opened. Nothing has been reset. Please try again."
+        case .saveFailed: "Your note could not be saved. Your draft is still here. Please try again."
+        }
+    }
+}

@@ -1,8 +1,14 @@
 # First native iPhone MVP — implementation proposal
 
-Status: awaiting owner approval. Date: 1 November 2026. No app implementation is authorized yet.
+Status: Stage 6A recording/save/playback is implemented for review, 3 November 2026; see [Stage 6A review](STAGE_6A_REVIEW.md) and the [approved plan](STAGE_6_VOICE_PLAN.md). Latest results: 34 unit/integration tests and nine selected UI journeys pass using generated audio; the Release Simulator build passes. Real microphone/permission/device validation and one large-text contrast audit finding remain open. Stage 5 Safari automation is also unresolved. Earlier owner acceptance is pending. Stop before 6B transcription or other unapproved capabilities.
 
 Based on the [draft PRD](../personal_knowledge_app_requirements_and_roadmap.md), especially sections 2, 4.1, 4.5, 5, 6 and 9. This is a small text-first prototype, not the full PRD M0/M1 or public release. Deferred P0 requirements remain in scope for later milestones.
+
+## Scope reconciliation with PRD v0.3
+
+The updated PRD and roadmap add P0 CAP-09 text/URL Share Sheet capture to the first iPhone MVP. Preserve supplied URLs and text, stable transaction IDs and capture provenance. It belongs to checkpoints 3 and 5; checkpoint 2 remains Library/Detail/Editor using disposable content. Later P1 cards, annotations, images, rediscovery and voice shortcuts do not expand checkpoint 2.
+
+Before checkpoint 3, review a specific extension persistence plan: App Group/signing prerequisites; shared store versus durable inbox and idempotent import; cross-process concurrency; schema/source-URL fields; data protection, migrations and payload limits; retries, interrupted writes and real host-app tests. Do not change entitlements or implement that schema without this review. Final MVP acceptance includes CAP-09; the text-only prototype alone is insufficient.
 
 ## User experience
 
@@ -43,13 +49,13 @@ Do not add placeholder services, empty entities, cloud entitlements or unused fr
 | Checkpoint | Deliverable | Acceptance evidence |
 | --- | --- | --- |
 | 2. Native shell | Xcode project, Library/Detail/Editor navigation using disposable previews | Confirm installed iOS runtime and boot a simulator; build and launch; owner reviews screens before persistence work |
-| 3. Durable capture | Local schema, repository, create/paste/save/list/detail/edit | Storage tests; exact text survives termination/relaunch and edits; failed saves retain draft and show retry; no-network capture check |
+| 3. Durable text/URL capture | After storage/entitlement plan review: local schema, repository, text editing and CAP-09 Share Sheet extension | Storage and cross-process tests; exact text/URL survives relaunch; failed saves retain input; retry/idempotency, cancel and offline host-app tests |
 | 4. Search and accessibility | Keyword filtering, empty/error states and accessible controls | Title/body matches, no matches, edited results, Dynamic Type and VoiceOver checks |
-| 5. Acceptance | Reviewable MVP and actual build/test instructions | Offline create/edit/search/relaunch walkthrough; real iPhone airplane-mode check if available; remaining risks recorded |
+| 5. Acceptance | Reviewable MVP and actual build/test instructions | Offline create/edit/share/search/relaunch walkthrough; real iPhone airplane-mode, host-app Share Sheet and restart checks required for CAP-09 acceptance; remaining risks recorded |
 
-Stop after each checkpoint for owner review. Record actual results separately for builds, simulator tests and real-device tests. Use synthetic notes until recovery is proven. Select minimum iOS version after checking the owner's iPhone OS; the installed SDK version alone does not determine the deployment target.
+Stop after each checkpoint for owner review. Record actual results separately for builds, simulator tests and real-device tests. Use synthetic notes until recovery is proven. Owner reports iOS 26.7.1 on iPhone 15 Pro Max. Use a provisional iOS 18 minimum for the shell, whose basic SwiftUI APIs do not require the latest OS. Only the installed iOS 27.2 simulator is tested at this stage; older OS and physical-phone behavior remain unverified. Revisit deployment requirements when voice and extension APIs are selected.
 
-## Tool recheck and local baseline
+## Tool recheck and local baseline (historical setup checks)
 
 - Xcode **27.2**, build **27B52**, selected at `/Applications/Xcode.app/Contents/Developer`.
 - Swift **6.4.2**: version and execution smoke check passed. Git **2.54.0** works.
