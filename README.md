@@ -1,6 +1,6 @@
 # MyBrainApp
 
-A native iPhone prototype for capturing and finding personal knowledge offline.
+Jot is a native iPhone prototype for capturing and finding personal knowledge offline.
 
 **Status: Stage 6A implemented for review, 3 November 2026.** Recording controls, local audio storage/recovery, optional titles and playback are implemented. Latest passing results cover 34 storage/playback tests and nine focused UI journeys using generated audio; actual microphone input, real permission prompts and phone behavior are not verified. The Release Simulator build passes. One largest-text contrast audit finding and the prior Safari automation issue remain open. See [Stage 6A review](Documentation/STAGE_6A_REVIEW.md). Transcription, backup, sync and other later features remain unimplemented. Earlier owner reviews remain pending. The owner has now requested a PR of the work so far; Stage 6B is scoped in a separate proposal before implementation.
 
