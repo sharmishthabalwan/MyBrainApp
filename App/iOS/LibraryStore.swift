@@ -1,0 +1,238 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+final class LibraryStore: ObservableObject {
+    @Published private(set) var notes: [Note] = []
+    @Published private(set) var isLoading = false
+    @Published private(set) var isReady = false
+    @Published private(set) var loadError: String?
+    @Published private(set) var importError: String?
+    @Published private(set) var isImporting = false
+    @Published private(set) var notesRevision = 0
+    @Published private(set) var searchResults: [Note] = []
+    @Published private(set) var searchError: String?
+    @Published private(set) var isSearching = false
+    @Published private(set) var completedQuery: String?
+    @Published private(set) var completedSearchRevision = -1
+    private var searchGeneration = 0
+    @Published private(set) var recoveredRecordings: [AudioDraft] = []
+    @Published private(set) var audioRecoveryError: String?
+    private var isRecoveringAudio = false
+    var audioVault: AudioVault? { repository?.audioVault }
+    private var repository: NoteRepository?
+    private var shareImportEnabled = true
+    private var shareTestSession: UUID?
+    private let storeURL: URL?
+    private let beforeCommit: (@Sendable () throws -> Void)?
+    private var failFirstLoad = false
+    private var failFirstSearch = false
+
+    init() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        // UI tests get an isolated store. Never reset or erase the user's library.
+        if let flag = arguments.firstIndex(of: "--ui-test-store"),
+           arguments.indices.contains(flag + 1), let id = UUID(uuidString: arguments[flag + 1]) {
+            storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("MyBrainUITests", isDirectory: true)
+                .appendingPathComponent(id.uuidString, isDirectory: true)
+                .appendingPathComponent("Library.sqlite")
+            shareImportEnabled = arguments.contains("--ui-test-import-shares")
+            if shareImportEnabled {
+                shareTestSession = id
+                let defaults = UserDefaults(suiteName: SharedCaptureLocation.groupID)
+                defaults?.set(id.uuidString, forKey: "shareUITestSession")
+                defaults?.set(Date().addingTimeInterval(600), forKey: "shareUITestExpires")
+                defaults?.synchronize()
+            }
+            let failure = FailOnce()
+            if arguments.contains("--fail-first-save") {
+                beforeCommit = { @Sendable in try failure.check() }
+            } else {
+                beforeCommit = nil
+            }
+            failFirstLoad = arguments.contains("--fail-first-load")
+            failFirstSearch = arguments.contains("--fail-first-search")
+        } else {
+            storeURL = nil
+            beforeCommit = nil
+            let defaults = UserDefaults(suiteName: SharedCaptureLocation.groupID)
+            defaults?.removeObject(forKey: "shareUITestSession")
+            defaults?.removeObject(forKey: "shareUITestExpires")
+            defaults?.synchronize()
+        }
+        #else
+        storeURL = nil
+        beforeCommit = nil
+        #endif
+    }
+
+    func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            if failFirstLoad {
+                failFirstLoad = false
+                throw NoteStoreError.storeUnavailable
+            }
+            if repository == nil {
+                let url = try storeURL ?? NoteRepository.defaultStoreURL()
+                repository = try await NoteRepository.open(at: url, beforeCommit: beforeCommit)
+            }
+            guard let repository else { throw NoteStoreError.storeUnavailable }
+            notes = try await repository.notes()
+            loadError = nil
+            isReady = true
+            notesRevision += 1
+            await importShares()
+            await recoverRecordings()
+        } catch {
+            loadError = (error as? NoteStoreError ?? .storeUnavailable).localizedDescription
+            isReady = false
+        }
+    }
+
+    func importShares() async {
+        guard shareImportEnabled, isReady, !isImporting, let repository else { return }
+        isImporting = true
+        defer { isImporting = false }
+        do {
+            let inbox = CaptureInbox(directory: try SharedCaptureLocation.directory(testSession: shareTestSession))
+            let names = try await inbox.names()
+            var failures: [String] = []
+            for name in names {
+                do {
+                    let capture = try await inbox.read(name: name)
+                    _ = try await repository.importCapture(capture)
+                    try await inbox.acknowledge(name: name, digest: capture.digest)
+                } catch {
+                    failures.append((error as? LocalizedError)?.errorDescription ?? "A shared item could not be imported.")
+                }
+            }
+            notes = try await repository.notes()
+            if !names.isEmpty { notesRevision += 1 }
+            importError = failures.first.map { "Shared items are still waiting. " + $0 }
+        } catch {
+            if (error as? CaptureError) == .inboxUnavailable {
+                importError = "Shared captures could not be opened. Your existing local notes are still available. Check sharing setup and retry."
+            } else {
+                importError = (error as? CaptureError ?? .invalidData).localizedDescription
+            }
+        }
+    }
+
+    func search(_ query: String) async {
+        searchGeneration += 1
+        let generation = searchGeneration
+        let revision = notesRevision
+        guard isReady, let repository else { return }
+        isSearching = true
+        searchError = nil
+        defer {
+            if generation == searchGeneration { isSearching = false }
+        }
+        do {
+            let parsed = try NoteSearchQuery(query)
+            if failFirstSearch && !parsed.terms.isEmpty {
+                failFirstSearch = false
+                throw NoteSearchError.unavailable
+            }
+            let results: [Note]
+            if parsed.terms.isEmpty { results = notes }
+            else { results = try await repository.notes(matching: query) }
+            guard generation == searchGeneration, revision == notesRevision, !Task.isCancelled else { return }
+            searchResults = results
+            completedQuery = query
+            completedSearchRevision = revision
+        } catch {
+            guard generation == searchGeneration, revision == notesRevision, !Task.isCancelled else { return }
+            searchResults = []
+            completedQuery = query
+            completedSearchRevision = revision
+            searchError = (error as? LocalizedError)?.errorDescription ?? "Search could not be completed. Your notes are still saved. Try again."
+        }
+    }
+
+    func recoverRecordings() async {
+        guard isReady, !isRecoveringAudio, let repository else { return }
+        isRecoveringAudio = true
+        defer { isRecoveringAudio = false }
+        do {
+            let recovery = try await repository.audioVault.recover()
+            var pending: [AudioDraft] = []
+            audioRecoveryError = recovery.issue
+            for draft in recovery.drafts {
+                do {
+                    if try await repository.recordingIsCommitted(draft) {
+                        try await repository.audioVault.acknowledge(draft)
+                    } else { pending.append(draft) }
+                } catch {
+                    pending.append(draft)
+                    audioRecoveryError = "A recording needs recovery review. Its files have been retained."
+                }
+            }
+            let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
+            if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
+                audioRecoveryError = "Additional audio files need recovery review. They have been retained, and your library has not been reset."
+            }
+            recoveredRecordings = pending
+        } catch {
+            audioRecoveryError = "Recording recovery could not be opened. Your existing notes are still available; audio files have not been removed."
+        }
+    }
+
+    func saveRecording(_ draft: AudioDraft, title: String) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let published = try await repository.audioVault.publish(draft, title: title)
+        guard let asset = published.asset else { throw AudioCaptureError.invalidRecording }
+        let note = try await repository.saveRecording(asset, title: title)
+        if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = note }
+        else { notes.append(note) }
+        notes.sort {
+            if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
+            return $0.createdAt > $1.createdAt
+        }
+        notesRevision += 1
+        recoveredRecordings.removeAll { $0.id == draft.id }
+        do { try await repository.audioVault.acknowledge(published) }
+        catch { audioRecoveryError = "Your recording is saved. A recovery copy is still waiting for cleanup; your saved audio has been kept." }
+    }
+
+    func discardRecording(_ draft: AudioDraft) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        guard try await !repository.recordingIsCommitted(draft) else { throw AudioCaptureError.alreadySaved }
+        try await repository.audioVault.discard(draft)
+        recoveredRecordings.removeAll { $0.id == draft.id }
+    }
+
+    func save(id: UUID, title: String, content: String, expectedRevision: Int64?) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let saved = try await repository.save(id: id, title: title, content: content, expectedRevision: expectedRevision)
+        if let index = notes.firstIndex(where: { $0.id == saved.id }) { notes[index] = saved }
+        else { notes.append(saved) }
+        notes.sort {
+            if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
+            return $0.createdAt > $1.createdAt
+        }
+        notesRevision += 1
+    }
+}
+
+#if DEBUG
+/// Thread-safe, one-shot fault injection used only with an isolated UI-test store.
+final class FailOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining = true
+
+    func check() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if remaining {
+            remaining = false
+            throw NoteStoreError.saveFailed
+        }
+    }
+}
+#endif

@@ -3,7 +3,7 @@
 **Offline-first personal knowledge system**
 
 - Document status: Draft for user review
-- Version: 0.1
+- Version: 0.4
 - Date: 01 November 2026
 - Purpose: Vet scope, requirements, architecture and milestones before implementation
 
@@ -18,7 +18,7 @@ A review-ready product and technical plan for an Apple-first application, design
 
 | Document status | Version | Date | Purpose |
 | --- | --- | --- | --- |
-| Draft for user review | 0.1 | 01 Nov 2026 | Vet scope, requirements, architecture and milestones before implementation |
+| Draft for user review | 0.4 | 01 Nov 2026 | Vet scope, requirements, architecture and milestones before implementation |
 
 ## Executive summary
 
@@ -118,6 +118,35 @@ A complication, app icon or touch interaction may be offered as an optional fall
 | CAP-07 | Save quickly and reliably. | Local persistence completes before AI or cloud work is queued; failures are surfaced, not silently discarded. |
 | CAP-08 | Record capture provenance. | Store creation time, source device/platform and capture method where available. |
 
+### 4.1.1 iOS Share Sheet extension — P0 (CAP-09)
+
+Support external capture of plain text, URLs, and text accompanied by a URL through the iOS Share Sheet. Include this in the first iPhone MVP as well as PRD M1. Preserve the supplied text and original URL; fetching a webpage, link previews, AI and sync are optional later work and must never block saving.
+
+Acceptance criteria:
+
+- The extension is offered for supported text/URL payloads and lets the user review the supplied content, Save or Cancel. Unsupported or empty input produces a clear validation state rather than a blank note.
+- Saving works offline without an account or launching the containing app. Confirm success and complete the extension request only after durable local persistence; the note is available when the app next opens and remains after app termination and device restart.
+- Store a stable capture ID, timestamps and Share Sheet provenance. Repeated Save taps or replay of the same capture transaction produce one note; intentionally sharing the same content again may create a separate note.
+- Cancel before Save creates no note. A failed save shows an error and retains input for retry while the extension is active. An interrupted transaction must leave either a complete durable capture or no success indication, never a partially saved note reported as saved.
+
+Dependencies: extension target and activation rules for supported text/URL types; App Group shared-container entitlement and signing validation; reviewed cross-process persistence design (shared store or durable inbox with idempotent import); data protection, concurrency and migration handling. Decide and document payload/size limits and error behaviour before implementation. Schema, storage-location and entitlement changes require plan review; this requirement does not authorize those changes.
+
+Test cases: share Unicode/multiline text from a text host, a Safari URL, and combined text/URL in airplane mode with the containing app terminated; save, reopen the app, terminate/relaunch and restart the device, and verify exact content, URL and one note per transaction. Test Cancel, empty/unsupported payloads, declared size limits, repeated Save, retry after injected persistence failure, extension termination before/after commit, and simultaneous app/extension writes. Use synthetic content and verify real-device host-app behaviour separately from simulator results.
+
+### 4.1.2 iPhone voice shortcuts — P1 (CAP-10)
+
+On iPhone 15 Pro Max, let the user configure the Action Button and a Control Center shortcut/control to initiate voice capture through App Intents. Deliver in M2 after M1's durable voice pipeline; these shortcuts do not block the first iPhone MVP.
+
+Acceptance criteria:
+
+- Both configured entry points start the same voice-capture workflow offline, with visible recording state and accessible Stop/Save controls. Save audio before transcription; unavailable transcription does not lose audio.
+- Provide setup guidance for each entry point. Request microphone permission transparently; denied permission or a restricted device state produces a clear explanation and supported route into the app, without claiming recording has begun.
+- Repeated invocation during an active session does not start duplicate recordings. Document and test foreground, background, app-not-running and locked-device behaviour; any required unlock or foreground transition is explicit.
+
+Dependencies: M1 recording, interruption handling and durable audio persistence; App Intents integration (evaluate `AudioRecordingIntent`); Shortcuts configuration for the Action Button; a supported Control Center integration (evaluate WidgetKit controls backed by App Intents); validated deployment/API availability, microphone permission and audio-session lifecycle on the actual iPhone/OS. Do not assume unrestricted background or locked-device microphone access.
+
+Test cases: on a real iPhone 15 Pro Max, configure and invoke each entry point in airplane mode with the app foregrounded, backgrounded, terminated and the device locked; record allowed behaviour and required transitions. Test first-use/denied permission, repeated invocation, interruption, unavailable transcription and save failure. Stop/save, relaunch and verify audio survives with one recording per session. Test unavailable OS/API paths and retain normal in-app capture.
+
 ### 4.2 Offline speech-to-text — P0
 
 - Use Apple's on-device speech recognition capability where the chosen locale/device supports it; explicitly request on-device recognition rather than silently falling back to server processing.
@@ -178,8 +207,28 @@ Use two distinct mechanisms with clearly documented semantics: CloudKit for Appl
 | SYNC-06 | Restore/import. | User can restore from an export without relying on the original device. |
 | SYNC-07 | Sync status. | Show pending, synced and error states without requiring the user to understand CloudKit internals. |
 | SYNC-08 | Deletion propagation. | Deletes sync consistently and are recoverable for a defined period where feasible. |
+| SYNC-09 | Two-way editable Markdown folder, usable as an Obsidian vault; delivery priority/release sequencing to confirm. | App edits update the same Markdown files; external edits reconcile back into the app with conflict and data-loss protection. A live folder is distinct from versioned backups. |
 
 CloudKit/Core Data mirroring should be prototyped early. iCloud Drive export scheduling and background execution are subject to iOS background-task constraints; do not promise an exact periodic interval until tested. Provide a manual 'Back up now' action as a reliable fallback.
+
+### 4.6.1 Live Markdown folder interoperability — SYNC-09
+
+Owner-requested product capability: open the user-visible notes folder as an Obsidian vault, read/edit its Markdown files there, and see those external changes in MyBrainApp. App edits must update those same files. This extends existing SYNC-04/05/06; it is **not** satisfied by one-way exports, periodic snapshots or an import button alone. Its delivery priority and whether it must precede initial App Store submission remain for product review; no existing P0/P1 requirement is downgraded. This documentation update does not authorize storage implementation or expand the approved Stage 3B text/URL Share Sheet work.
+
+Acceptance criteria:
+
+- The user can select/authorize a visible notes folder, including an iCloud Drive folder where available, and open that folder as a vault in Obsidian. Core app operation does not depend on Obsidian, its plugins or a proprietary account. Do not claim every OS/file-provider combination is supported until tested.
+- A note created/edited in MyBrainApp becomes an ordinary documented Markdown file in the live folder. An externally created/edited supported note is reconciled into the app, retaining its identity and original content. Formatting/frontmatter the app cannot render must be preserved without silent loss; the handling of unsupported content is explicit.
+- Stable IDs, revisions/base hashes and a versioned metadata contract preserve identity across file renames/moves, note links and later attachment references. Duplicate IDs or malformed metadata produce recoverable, visible exceptions rather than merging unrelated notes. Final filenames, ID location and metadata ownership remain design decisions.
+- App and external edits from the same base, including offline concurrent edits and a delayed CloudKit replica, never silently overwrite each other. Detect conflicts using an agreed base/revision/content policy, retain both versions or a recoverable conflict copy, and provide an explicit resolution path. Modification timestamps alone must not justify destructive replacement.
+- Writes are coordinated and atomic; interrupted/partial writes, malformed Markdown/metadata, permission loss, unavailable/undownloaded files and sync delays cannot reset or erase the library. Distinguish an intentionally deleted file from a temporarily unavailable folder or file-provider placeholder. External deletion follows a reviewed recovery/retention policy; no mass deletion on an inaccessible or apparently empty folder.
+- External changes are reconciled when the app opens/foregrounds or the user requests refresh after the provider delivers them. Expose pending/error/last-reconciled state and a reliable manual retry. Do not promise continuous iOS background watching or an exact cross-device propagation interval.
+- Limit access to the authorized folder, preserve unrelated files and unknown supported metadata, ignore tool configuration such as `.obsidian`, and do not execute vault plugins. Validate paths/relative attachment references and protect against links escaping the authorized location. Exact permission and resource-limit rules need architecture review.
+- The live folder and **versioned backup snapshots** have distinct locations or clearly separated roles. Editing/deleting a live file must not overwrite historical backups. SYNC-04/05/06 portable export, independent snapshots and clean restore remain required and separately tested; live mirroring is not a backup.
+
+Architecture review before implementation: decide whether files are authoritative with a database/index cache, the database mirrors to editable files, or another reconciled design. Define one coherent ownership and transaction/reconciliation contract across files, Core Data and CloudKit; do not bolt on an independent last-writer-wins exporter. Review security-scoped folder access, file-provider coordination/availability, migration of existing notes, serialization and unknown-frontmatter handling, conflict/deletion recovery, attachments, and multi-device loop prevention. No file-primary versus database-mirroring choice is made here.
+
+Required tests: synthetic-vault round-trip between MyBrainApp and Obsidian/another external editor; app-created and externally created notes; exact Unicode/multiline Markdown and unknown frontmatter; rename/move/link identity; duplicate/malformed IDs; offline edits on both sides and three-way/CloudKit conflicts; interrupted/partial writes; permission revocation, provider placeholders/unavailable folders and delayed iCloud delivery; external deletion/recovery; app termination/device restart; relative attachment integrity when assets are introduced; versioned backups unchanged after live edits; restore into a clean store/folder without the original device. Record actual host/OS/provider combinations. These tests are planned, not passed.
 
 ### 4.7 Apple Watch capture — P0 product scope, feasibility gate
 
@@ -189,7 +238,22 @@ CloudKit/Core Data mirroring should be prototyped early. iCloud Drive export sch
 - Transcribe on-device only where supported; otherwise retain audio and mark transcript pending.
 - No browsing, note editing, tagging, folders, search or AI UI.
 - Test recording duration, app lifecycle, background/foreground restrictions, battery impact, local storage, transfer reliability and permission flow on Apple Watch Series 11.
-- Optional touch-to-record fallback may exist, but must not replace the hands-free target.
+- Required baseline UX: open the app, tap Record, tap Stop, save. Keep this usable independently of gesture availability; the voice-first/hands-free target remains a separate feasibility gate.
+
+#### Watch double-tap shortcut — P1 (WATCH-01)
+
+In M4, support double tap to start and stop recording through SwiftUI's primary-action hand gesture API (`handGestureShortcut(.primaryAction)`) where supported. This is an enhancement to the baseline Watch flow, not a promise of global gesture invocation or background app launch.
+
+Acceptance criteria:
+
+- In the active capture screen, the primary action is Record when ready and Stop while recording. A supported double tap invokes that action once and provides visible/haptic feedback. Stop preserves audio locally and presents the same save/confirmation flow as tapping Stop.
+- Open app → tap Record → tap Stop → save remains available with the gesture disabled or unsupported. Avoid conflicting primary actions and prevent duplicate sessions or saves during state transitions.
+- With iPhone absent, saved audio survives Watch app relaunch/device restart and queues for later transfer; transcription failure does not discard audio. Unsupported app states have documented fallback controls rather than a claim that the gesture works everywhere.
+
+Dependencies: baseline Watch recording and durable storage, microphone permission, recording state machine and transfer queue; official API/OS/device support and gesture settings verified on the target Watch Series 11 and actual watchOS. Validate foreground, wrist-down, screen-off and interruption behaviour; device name alone is not evidence of support.
+
+Test cases: on real supported hardware with double tap enabled, open the capture screen, double tap to Record, double tap to Stop, save and verify one intact recording. Repeat with the gesture disabled and an unsupported configuration using touch controls. Test rapid/repeated gestures, permission denial, interruptions, wrist-down/screen-off transitions, low storage, phone absent, Watch relaunch/restart and delayed transfer yielding one imported note. Record unsupported states explicitly; simulator tests alone cannot validate physical double tap.
+
 ### 4.8 CarPlay capture — P0 product scope, entitlement gate
 
 - CarPlay scope is limited to voice capture and minimal confirmation; no browsing, text entry, tagging, note lists or complex controls.
@@ -210,6 +274,28 @@ CloudKit/Core Data mirroring should be prototyped early. iCloud Drive export sch
 - Support iPad Air 4 as a secondary target.
 - Use adaptive SwiftUI layouts rather than a phone UI merely stretched across the screen.
 - Support efficient browsing, editing, search and organisation; avoid introducing an independent data store or model.
+
+### 4.11 Screenshot-inspired browsing and enrichment — proposed priorities
+
+Source: nine owner-supplied reference images reviewed on 1 November 2026. Image 1 is a landscape photo; images 2–9 show a mixed card library, Spaces empty state, account/help menu, text detail, rediscovery entry, status screen, image detail and integrations promotion. These are visual references, not instructions or verified MyMind behaviour. In particular, the screenshots do not reveal Spaces rules, rediscovery ranking, AI provenance or integration permissions; image 7 does not establish what its progress indicator measures. Retain CAP-05 clear save/transcription/sync/error states; any future progress UI must identify the operation and keep local capture accessible.
+
+Prioritisation: preserve dependable offline capture/search as P0. Manual collections/tags and text AI already exist as P0 in ORG-01–05 and AI-01–10; the references clarify their UX without downgrading or duplicating them. Add optional P1 browsing and annotation improvements after M1's dependable capture, image handling after M2 recovery is proven, and rediscovery/image enrichment in M3. These P1 additions do not enlarge the first text/URL iPhone MVP or block existing P0 gates. Milestone placement is a proposed sequence, not approval to implement.
+
+| ID / priority / milestone | Requirement and acceptance criteria | Dependencies | Test cases / review evidence |
+| --- | --- | --- | --- |
+| UX-01 / P1 / M1 follow-on | Calm card library with prominent Add and local search; readable text/URL cards, later image thumbnails. Opening a card shows the original content. Keep an accessible list alternative; no mandatory masonry layout or copied branding. | Existing saved-note list/search, stable IDs, accessible navigation; IMG-01 for image cards. | Empty/one/many items, long text/URLs, offline search and opening; VoiceOver, large Dynamic Type, light/dark appearance and list/card parity. Failed image previews do not hide saved items. |
+| NOTE-01 / P1 / M1 follow-on | Detail supports an optional title and separate editable personal annotation, alongside the preserved captured source, capture date and manual tags. Saving an annotation must not overwrite the source. Capture date stays distinct from any imported source date and later edit time. | Existing CAP-06/08 and ORG-02; reviewed annotation/revision model, failed-save handling and later sync/export coverage. No schema choice made here. | Create/edit title and annotation offline, inject save failure, relaunch and verify source unchanged; test Unicode, long annotations, timezone display and distinct imported/captured/edited dates. Verify annotation conflicts and export/restore at M2. |
+| IMG-01 / P1 / M2 follow-on, after recovery gate | Capture images through a system selection flow and an expanded Share Sheet; preserve original bytes locally before confirming save, display a thumbnail/full image offline and retain supplied filename/type where available. Thumbnail generation or later AI failure cannot discard the original. | Approved image-asset/schema/storage design, platform API/permission validation, shared-container import, type/size limits, metadata privacy and deletion policy; M2 asset export/restore proof before acceptance. CAP-09's first MVP remains text/URL only. | Synthetic JPEG/PNG, supported orientation/large-image limits, corrupt/unsupported payload, cancel, permission restriction where applicable, low storage, extension termination/retry, concurrent import, relaunch/device restart. Verify original checksum after export/clean restore and no duplicate transaction import. |
+| PORT-01 / P1 / M2 follow-on | Explicit Copy text/URL and Save/Share original image actions in detail; label their outcome clearly and report failures. Library export/restore remains the existing P0 SYNC-04/06 requirement. | IMG-01 for images; system sharing/destination validation, reviewed privacy and asset access; no credentials in exports. | Copy exact Unicode text/URL; cancel destination selection; destination/storage failure; export original image and compare bytes; verify annotations and attachment relationships survive full library restore. |
+| DISC-01 / P1 / M3 | Optional rediscovery view resurfaces existing saved items offline, opens the real item and offers another item/skip without editing the source. Start with a simple local selection policy; explain small/empty libraries and avoid immediate repeats when alternatives exist. No fixed 20-item unlock or AI requirement. | Reliable local library, reviewed eligibility/selection policy excluding deleted items, accessible navigation; local session state if needed. | Zero/one/many items, offline use, immediate-repeat avoidance, deleted item exclusion, skip/open/back, and original content unchanged. |
+| AI-11 / P1 / M3 after IMG-01 | Optional image analysis suggests descriptive tags with provenance and accept/reject/edit controls. Manual tags remain authoritative; analysis is explicit, revision-aware and never blocks capture. Existing P0 text enrichment retains its priority. | AI-08/10 consent/provider controls and M3 queue; durable image assets; approved provider/privacy/cost decision and synthetic image evaluation set. On-device image understanding/OCR is not promised. | AI disabled/offline/error, rejection and manual-tag edits, conflicting or inaccurate labels, image changed/deleted during analysis, retry without duplicates; ensure no cloud image upload before consent and original bytes remain unchanged. |
+| UX-02 / P1 / M6 | Skippable, dismissible getting-started help for first capture and Share Sheet setup, with reopenable instructions and honest completion status. Settings expose relevant permissions, AI consent and recovery/help. Core capture requires neither profile nor subscription. | Shipped feature states and real save events; local help preferences; existing M6 accessibility/privacy work. | First launch, skip/dismiss/reopen, relaunch persistence, failed save does not mark success, offline instructions, VoiceOver and large text; capture usable without completing help. |
+| EXT-01 / Future / post-M6 discovery | Explore API/MCP access for external assistants only after a separate scope/security review. Candidate acceptance: explicit opt-in, least-privilege read access first, revocable access, preview/confirmation for any later write/export, and no implicit full-library exposure. No service compatibility claimed from logos. | Stable portable domain/export contracts, authentication and threat model, data-access boundaries, maintenance/cost assessment and owner approval of any hosted service. | Future contract tests with synthetic notes: unauthorised access denied, consent scope enforced, revoke access, secrets absent from logs, and core offline capture unchanged. No external integration is authorized now. |
+
+Spaces is treated as inspiration for existing manual collections (ORG-01), not evidence of automatic or rule-based collections. At M1, verify create/rename, assign/remove, empty collection state and offline persistence; settle single-versus-multiple membership before schema approval. AI-generated collections or saved-search Spaces remain Future discovery, with rule semantics and migration/tests to be proposed separately.
+
+Defer achievements/streaks, decorative themes/custom icons, paid-plan/upgrade flows and a personality quiz until product need is established. Retain platform-native accessibility and support light/dark appearance without adopting the reference app's exact palette, wording or layout. The system status/activity pill is not a request for a Live Activity. Do not copy the personal photo, account identity, quoted note or screenshots into repository fixtures; use synthetic examples.
+
 ## 5. Proposed data model
 
 The schema below is conceptual. Exact Core Data entities, relationships, CloudKit constraints and migration strategy must be validated in M0. Keep domain types independent from persistence-specific classes.
@@ -370,6 +456,8 @@ Work:
 - Prototype audio recording and durable local file save on iPhone.
 - Prototype Watch standalone recording with iPhone absent; test invocation options and transfer.
 - Investigate App Intents/Siri invocation and recording-session lifecycle constraints.
+- Validate Share Sheet text/URL payload handling, App Group/signing prerequisites and cross-process durable save design for the first iPhone MVP.
+- Verify Action Button/Control Center App Intents APIs and Watch primary-action gesture availability; document OS/device/app-state support and fallbacks without implementing later P1 scope.
 - Investigate CarPlay categories, entitlement process and whether this use case can qualify.
 - Create Core Data + CloudKit proof of concept and add a macOS target to validate shared model compatibility.
 - Test CloudKit sync, concurrent edit behaviour, delete propagation and local offline access.
@@ -390,33 +478,38 @@ Work:
 - Create SwiftUI iPhone application shell and navigation.
 - Implement local persistence and migrations.
 - Implement text note creation, editing, paste and deletion.
+- Implement CAP-09: iOS Share Sheet text/URL capture, offline durable persistence, validation, retry and idempotent capture handling. This is part of the first iPhone MVP gate.
 - Implement voice recording and on-device transcription capability checks.
 - Persist audio before transcription; expose transcript pending/unavailable/error states.
 - Implement basic note list, note detail, date sorting and keyword search.
 - Implement manual folders/collections, tags, pinning and filters.
 - Add unit and UI tests for capture lifecycle, offline mode and data persistence.
+- After the P0 capture gate, review P1 UX-01 card browsing and NOTE-01 separate annotations as M1 follow-on increments; clarify existing ORG-01 collections/empty states per section 4.11. These additions do not block the first text/URL MVP.
 Exit / acceptance criteria:
 
-- User can create, edit, paste and voice-capture notes in airplane mode; saved notes survive app restart; audio survives transcription failure; basic organisation and local search work.
+- User can create, edit, paste and voice-capture notes in airplane mode; saved notes survive app restart; audio survives transcription failure; basic organisation and local search work. Share Sheet text and URLs save offline with the app not running, survive relaunch/device restart, and pass CAP-09 failure/concurrency tests.
 Key risks:
 
 - Speech framework locale support; audio interruption handling; storage pressure; data migration design.
-### M2 — Sync, backup, export and recovery
+### M2 — Sync, backup, export, recovery and iPhone voice shortcuts
 
 Data trust milestone.
 
 Work:
 
+- Implement P1 CAP-10 Action Button and Control Center voice shortcuts using App Intents after M1 voice durability is proven; validate both entry points on iPhone 15 Pro Max.
 - Integrate CloudKit mirroring and sync status.
 - Define conflict and deletion semantics; test concurrent edits from two devices.
 - Implement versioned Markdown + JSON export.
+- Review and prototype SYNC-09 two-way editable Markdown/vault interoperability as a distinct M2 design gate, reusing SYNC-04/05/06. Confirm priority/release sequencing and file/database/CloudKit ownership before implementation; do not present snapshots as live interoperability.
 - Implement import/restore and duplicate/conflict handling.
 - Implement user-triggered backup and best-effort periodic iCloud Drive export.
 - Add attachment/audio export policy and backup size management.
 - Test offline edits followed by reconnection, account sign-out, quota/error states and reinstall recovery.
+- After the recovery gate, review P1 IMG-01 image capture and PORT-01 per-item copy/save/share as M2 follow-ons. Extend asset/annotation export, clean restore and conflict tests before accepting them; CAP-09 text/URL scope stays intact.
 Exit / acceptance criteria:
 
-- Two Apple devices converge on the same notes; local work remains available offline; conflicts are not silently lost; export can be restored on a clean install; backup limitations are documented.
+- Two Apple devices converge on the same notes; local work remains available offline; conflicts are not silently lost; export can be restored on a clean install; backup limitations are documented. Both CAP-10 entry points pass real-device offline recording/persistence tests, with permission and locked/background-state restrictions documented.
 Key risks:
 
 - CloudKit eventual consistency; background-task scheduling is opportunistic; iCloud Drive permission and quota behaviour; sync is not a substitute for backup.
@@ -434,6 +527,7 @@ Work:
 - Add accept/reject/edit controls and distinguish manual from AI metadata.
 - Add keyword search improvements and semantic retrieval proof of concept.
 - Add AI quality evaluation set, regression tests, retry and rate-limit handling.
+- Review P1 DISC-01 offline rediscovery independently of AI, then AI-11 opt-in image tag suggestions once image assets are durable. Acceptance for these follow-ons is defined in section 4.11; existing P0 AI scope is unchanged.
 Exit / acceptance criteria:
 
 - AI never blocks capture; outputs are tied to a note revision; stale results are discarded or reconciled; user can inspect/control suggestions; AI failure leaves the note intact.
@@ -446,7 +540,8 @@ Hands-free capture milestone.
 
 Work:
 
-- Build minimal Watch capture experience with only ready/recording/saved states.
+- Build minimal Watch capture experience with only ready/recording/saved states, explicit error feedback and the baseline open app → Record → Stop → save flow.
+- Add P1 WATCH-01 double tap for Record/Stop using the primary-action gesture API where supported; preserve baseline controls in every supported configuration.
 - Implement local audio preservation and queueing when iPhone is unavailable.
 - Implement transfer to iPhone and deduplication/idempotency.
 - Add transcription where on-device support is confirmed; otherwise preserve audio and defer.
@@ -456,7 +551,7 @@ Work:
 - Run real-device tests for long sessions, interruptions, low battery, no connectivity and delayed sync.
 Exit / acceptance criteria:
 
-- Watch captures survive phone absence and eventually appear once in the knowledge base; hands-free flow tested; CarPlay decision recorded with evidence; unsupported flows have explicit fallback.
+- Watch captures survive phone absence and eventually appear once in the knowledge base; hands-free flow tested; CarPlay decision recorded with evidence; unsupported flows have explicit fallback. Baseline Watch touch capture passes; WATCH-01 start/stop passes on supported real hardware, with disabled/unsupported gesture fallback verified.
 Key risks:
 
 - Watch background execution; Siri invocation cannot be assumed to start unrestricted recording; entitlement review; transfer and audio storage limits.
@@ -488,6 +583,7 @@ Work:
 - Finalise supported OS/device matrix and accessibility audit.
 - Complete privacy policy, App Store disclosures, data retention and permission explanations.
 - Add onboarding, empty states, recovery guidance and diagnostics that do not expose private note content.
+- Review UX-02 skippable/reopenable capture and Share Sheet help, local completion state and settings; optional onboarding must not gate core capture.
 - Add CI build/test workflow and release process.
 - Document setup, architecture, contribution guidelines and AI-agent workflow.
 - Audit dependencies, licences, secrets and repository history.
@@ -499,6 +595,10 @@ Exit / acceptance criteria:
 Key risks:
 
 - App Review decisions; privacy disclosure gaps; third-party SDK requirements; support and maintenance commitments.
+### Post-M6 — Optional integration discovery
+
+EXT-01 API/MCP access, rule-based Spaces and cosmetic/achievement ideas require separate product review. No implementation, hosted service or external data access is committed. Existing M0–M6 requirements remain unchanged.
+
 ## 10. Cross-milestone testing strategy
 
 ### 10.1 Test layers
@@ -522,10 +622,20 @@ Key risks:
 - Edit the same note on two devices and verify documented conflict behaviour.
 - Delete a note on one device and verify propagation and recovery policy.
 - Export a complete library, wipe the test install and restore it.
+- For SYNC-09, externally edit/rename a live Markdown note, reconcile it in the app, edit it in-app and verify the same file; concurrently edit both sides offline and retain both versions on conflict. Test permission/provider outages without deletions and verify versioned backups remain unchanged.
 - Disable AI provider/network; verify capture, browsing and keyword search still work.
 - Return an AI result after the note has been edited; verify stale enrichment is not applied to the wrong revision.
 - Record on Watch without iPhone connectivity; reconnect and verify exactly-once import.
 - Test every claimed hands-free invocation path on actual hardware rather than simulator alone.
+- CAP-09 (first iPhone MVP/M1): run the Share Sheet text/URL offline, durability, validation, cancellation, failure, concurrency and idempotency cases in section 4.1.1.
+- CAP-10 (M2): run both Action Button and Control Center entry-point cases, including permissions, app/lock states, offline audio durability and duplicate-session prevention in section 4.1.2.
+- WATCH-01 (M4): run baseline touch capture and supported/disabled/unsupported double-tap cases, including phone absence, Watch restart and exactly-once transfer in section 4.7.
+- Record the OS/device/host-app matrix and actual results for each new requirement; these are planned tests, not evidence of implemented features.
+
+### 10.3 Screenshot-inspired follow-on acceptance
+
+Use the per-requirement cases in section 4.11 at the specified delivery gate. Record actual build, simulator and real-device evidence separately. In particular, image capture needs extension interruption and on-disk asset durability checks, M2 clean restore must include annotations/original image bytes, and image AI needs consent and stale-result checks. None of these tests has been executed against an application.
+
 ## 11. Risks and decision register
 
 | Risk / open decision | Impact | Proposed response / owner gate |
@@ -618,6 +728,8 @@ Commercial direction — Is the long-term intention personal use first with opti
 
 Desktop graph — Should the graph be a primary desktop navigation surface or an optional exploration view? Recommendation: optional view, not the default home screen.
 
+Live folder — Confirm SYNC-09 delivery priority and whether two-way Obsidian-vault editing must precede first App Store submission. Approve its file/database/CloudKit reconciliation architecture separately; versioned exports alone do not fulfill it.
+
 ## 15. Definition of a successful first public release
 
 The first public release is successful when a user can install the iPhone app, capture text or voice notes without internet, trust that each note is locally preserved, organise notes manually, receive optional AI enrichment without losing original content, sync across supported Apple devices, and export/restore their knowledge base in an open format. Watch capture should be included only to the extent that the tested platform APIs support the promised hands-free flow. Native CarPlay should be included only if Apple approves the relevant entitlement/use case. The architecture should already support a native Mac client, even if the full desktop experience follows as P1.
@@ -632,6 +744,11 @@ Use current Apple developer documentation as the source of truth for API availab
 - Speech: https://developer.apple.com/documentation/speech
 - AVFoundation: https://developer.apple.com/documentation/avfoundation
 - App Intents: https://developer.apple.com/documentation/appintents
+- [Share extension input/lifecycle (archived guide; revalidate current SDK)](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html)
+- [App Group shared data](https://developer.apple.com/documentation/technologyoverviews/shared-data)
+- [AudioRecordingIntent](https://developer.apple.com/documentation/appintents/audiorecordingintent)
+- [Controls backed by App Intents](https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system)
+- [Primary-action hand gesture shortcut](https://developer.apple.com/documentation/swiftui/view/handgestureshortcut(_:isenabled:))
 - WatchKit / watchOS: https://developer.apple.com/documentation/watchkit
 - WatchConnectivity: https://developer.apple.com/documentation/watchconnectivity
 - CarPlay: https://developer.apple.com/documentation/carplay

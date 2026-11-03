@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0" lastSavedToolsVersion="27200" systemVersion="26" minimumToolsVersion="Automatic" sourceLanguage="Swift" userDefinedModelVersionIdentifier="3">
+  <entity name="StoredNote" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO" />
+    <attribute name="title" optional="YES" attributeType="String" />
+    <attribute name="content" optional="YES" attributeType="String" />
+    <attribute name="capturedText" optional="YES" attributeType="String" />
+    <attribute name="sourceURLsJSON" optional="YES" attributeType="String" defaultValueString="[]" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="captureMethod" optional="YES" attributeType="String" defaultValueString="text" />
+    <attribute name="sourcePlatform" optional="YES" attributeType="String" defaultValueString="iOS" />
+    <attribute name="revision" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
+    <attribute name="schemaVersion" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
+    <attribute name="capturePayloadDigest" optional="YES" attributeType="String" />
+    <relationship name="audio" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="AudioAsset" inverseName="note" inverseEntity="AudioAsset" />
+  </entity>
+  <entity name="AudioAsset" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" />
+    <attribute name="noteID" optional="YES" attributeType="UUID" />
+    <attribute name="relativePath" optional="YES" attributeType="String" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" />
+    <attribute name="duration" optional="YES" attributeType="Double" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="codec" optional="YES" attributeType="String" />
+    <attribute name="sampleRate" optional="YES" attributeType="Double" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="channels" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="byteCount" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="checksum" optional="YES" attributeType="String" />
+    <relationship name="note" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="StoredNote" inverseName="audio" inverseEntity="StoredNote" />
+  </entity>
+</model>
