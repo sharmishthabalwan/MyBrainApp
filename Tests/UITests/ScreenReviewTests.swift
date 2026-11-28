@@ -310,7 +310,7 @@ final class ShareSheetTests: XCTestCase {
         }
         XCTAssertTrue(share.waitForExistence(timeout: 10), safari.debugDescription)
         share.tap()
-        let activity = safari.descendants(matching: .any).matching(identifier: "MyBrain").firstMatch
+        let activity = safari.descendants(matching: .any).matching(identifier: "Jot").firstMatch
         if !activity.waitForExistence(timeout: 3), safari.buttons["More"].exists { safari.buttons["More"].tap() }
         XCTAssertTrue(activity.waitForExistence(timeout: 10), safari.debugDescription)
         activity.tap()
@@ -349,7 +349,7 @@ final class ShareSheetTests: XCTestCase {
         XCTAssertTrue(host.buttons["shareFixtureButton"].waitForExistence(timeout: 10))
         if let text { XCTAssertEqual(host.staticTexts["fixtureSourceText"].label, text) }
         host.buttons["shareFixtureButton"].tap()
-        let activity = host.descendants(matching: .any).matching(identifier: "MyBrain").firstMatch
+        let activity = host.descendants(matching: .any).matching(identifier: "Jot").firstMatch
         if !activity.waitForExistence(timeout: 3) {
             let more = host.buttons["More"]
             if more.exists { more.tap() }

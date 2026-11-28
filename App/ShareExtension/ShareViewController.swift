@@ -55,18 +55,18 @@ private struct ShareCaptureView: View {
                         ForEach(Array(input.urls.enumerated()), id: \.offset) { _, url in
                             Text(url).textSelection(.enabled)
                         }
-                        Text("Saved captures will appear when you next open MyBrain.")
+                        Text("Saved captures will appear when you next open Jot.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if hasSaved {
-                        Label("Saved to MyBrain", systemImage: "checkmark.circle.fill")
+                        Label("Saved to Jot", systemImage: "checkmark.circle.fill")
                             .accessibilityIdentifier("shareSaved")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
             }
-            .navigationTitle("Save to MyBrain")
+            .navigationTitle("Save to Jot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
