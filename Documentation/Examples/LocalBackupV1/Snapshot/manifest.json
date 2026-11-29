@@ -1,0 +1,131 @@
+{
+  "files" : {
+    "Attachments/A26D6EDD-7F12-45B8-BF1E-41C287D6272B.m4a" : {
+      "byteCount" : 62092,
+      "sha256" : "1b98f82e67a63a8f307dfbeba19f0f8799721ab38af52fce336fbbd506c72b09"
+    },
+    "Notes/Audio-reference--13F782C3-1738-4768-9CA1-1D47E9458B0E.md" : {
+      "byteCount" : 490,
+      "sha256" : "69c66e7272da06524e1bb0446374b6f3c6e19d38e3c91206c00f2d857c6c1c97"
+    },
+    "Notes/Caf-https-example-com-A-20B-x-1-y-2F-Cas--670FEFF9-3288-46F7-87B2-D9EA6E2EBCE1.md" : {
+      "byteCount" : 342,
+      "sha256" : "3e4977d22566e24689ac143fa60b39f7db37ef59a59cc99c938d965bf4d6ff11"
+    }
+  },
+  "library" : {
+    "areas" : [
+      {
+        "id" : "custom-work",
+        "name" : "Projects",
+        "swatch" : "coral"
+      },
+      {
+        "id" : "initial-mint",
+        "name" : "Fitness",
+        "swatch" : "mint"
+      }
+    ],
+    "createdAt" : 817103656.138177,
+    "format" : "jot.snapshot.v1",
+    "libraryID" : "D1787C7F-C2CB-4AEB-82D6-12A90C366900",
+    "memberships" : [
+      {
+        "areaID" : "custom-work",
+        "noteID" : "670FEFF9-3288-46F7-87B2-D9EA6E2EBCE1",
+        "origin" : "manual"
+      },
+      {
+        "areaID" : "initial-mint",
+        "noteID" : "670FEFF9-3288-46F7-87B2-D9EA6E2EBCE1",
+        "origin" : "manual"
+      }
+    ],
+    "notes" : [
+      {
+        "audio" : {
+          "byteCount" : 62092,
+          "channels" : 1,
+          "checksum" : "1b98f82e67a63a8f307dfbeba19f0f8799721ab38af52fce336fbbd506c72b09",
+          "codec" : "aac",
+          "createdAt" : 817103656.109201,
+          "duration" : 0.25,
+          "id" : "A26D6EDD-7F12-45B8-BF1E-41C287D6272B",
+          "noteID" : "13F782C3-1738-4768-9CA1-1D47E9458B0E",
+          "relativePath" : "Files/A26D6EDD-7F12-45B8-BF1E-41C287D6272B.m4a",
+          "sampleRate" : 48000
+        },
+        "captureMethod" : "voice",
+        "capturedText" : "",
+        "content" : "",
+        "createdAt" : 817103656.109201,
+        "id" : "13F782C3-1738-4768-9CA1-1D47E9458B0E",
+        "isPinned" : false,
+        "revision" : 1,
+        "schemaVersion" : 3,
+        "sourcePlatform" : "iOS",
+        "sourceURLs" : [
+
+        ],
+        "title" : "Audio reference",
+        "updatedAt" : 817103656.120788
+      },
+      {
+        "captureMethod" : "text",
+        "capturedText" : "  Café 🧠\nhttps://example.com/A%20B?x=1&y=%2F#Case  ",
+        "content" : "  Café 🧠\nhttps://example.com/A%20B?x=1&y=%2F#Case  \nEdited",
+        "createdAt" : 817103656.101943,
+        "id" : "670FEFF9-3288-46F7-87B2-D9EA6E2EBCE1",
+        "isPinned" : true,
+        "revision" : 2,
+        "schemaVersion" : 1,
+        "sourcePlatform" : "iOS",
+        "sourceURLs" : [
+
+        ],
+        "title" : "",
+        "updatedAt" : 817103656.103245
+      }
+    ],
+    "scope" : "saved-notes-only",
+    "snapshotID" : "2098BEA7-5DBB-42B9-98ED-D331E59F4691",
+    "transcripts" : [
+      {
+        "attemptID" : "6FA667D3-7476-47EE-9F02-E241CD753667",
+        "audioAssetID" : "A26D6EDD-7F12-45B8-BF1E-41C287D6272B",
+        "completedAt" : 817103656.12864,
+        "createdAt" : 817103656.124903,
+        "engine" : "fixture.generated",
+        "id" : "2207C535-0D2D-497B-AD87-AFD07E7391A9",
+        "locale" : "en-IN",
+        "noteID" : "13F782C3-1738-4768-9CA1-1D47E9458B0E",
+        "onDevice" : true,
+        "runtimeVersion" : "test-1",
+        "sourceChecksum" : "1b98f82e67a63a8f307dfbeba19f0f8799721ab38af52fce336fbbd506c72b09",
+        "status" : "succeeded",
+        "text" : "  Synthetic transcript. café 🧠\n ",
+        "updatedAt" : 817103656.128642
+      },
+      {
+        "attemptID" : "1191EAB2-6864-4577-919A-F1958615BC97",
+        "audioAssetID" : "A26D6EDD-7F12-45B8-BF1E-41C287D6272B",
+        "completedAt" : 817103656.136515,
+        "createdAt" : 817103656.131892,
+        "engine" : "fixture.alternate",
+        "id" : "4A1F1C0B-8096-48C0-89FE-9BA97401328B",
+        "locale" : "mr-IN",
+        "noteID" : "13F782C3-1738-4768-9CA1-1D47E9458B0E",
+        "onDevice" : true,
+        "runtimeVersion" : "test-1",
+        "sourceChecksum" : "1b98f82e67a63a8f307dfbeba19f0f8799721ab38af52fce336fbbd506c72b09",
+        "status" : "succeeded",
+        "text" : "Synthetic second-language transcript. नमस्कार",
+        "updatedAt" : 817103656.136517
+      }
+    ]
+  },
+  "noteStateHashes" : {
+    "13F782C3-1738-4768-9CA1-1D47E9458B0E" : "a3249bfdc75a59d9618ab15aa129f0dcbc62f03860720edc302cd7bcf8c0a215",
+    "670FEFF9-3288-46F7-87B2-D9EA6E2EBCE1" : "56601fee374479d096504cabd4902b9e9d54aada78b912aa1a752aa33130111f"
+  }
+}

@@ -2,6 +2,10 @@
 
 Date: 3 November 2026. The owner asked to move forward and publish existing work as a PR. This document scopes the next reviewable increment; it does not approve dependency/model downloads, new permissions or a database migration. Earlier manual acceptance and real-phone checks remain pending.
 
+Checkpoint 1 findings and the concrete next approval are in [the engine review](STAGE_6B_ENGINE_REVIEW.md). The owner authorized this feasibility checkpoint by asking to continue; integration, downloads and migration remain separately reviewed.
+
+**Implementation approval received:** Apple-first installed-assets-only pilot and V4 transcript design. [Foundation checkpoint](STAGE_6B_FOUNDATION_REVIEW.md) records isolated verification and the pending screen/project integration while the other chat finishes. No model downloads or new permissions are approved.
+
 ## Intended result
 
 Open a saved recording, tap Transcribe, and see searchable text without losing the original audio. Start with English (India). Keep recording/save/playback usable when transcription is unavailable or fails. No cloud upload, live dictation, AI rewriting, sync or background-processing promise.

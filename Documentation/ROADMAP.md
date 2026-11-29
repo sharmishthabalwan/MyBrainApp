@@ -1,8 +1,14 @@
 # Working roadmap and setup record
 
-Updated: 3 November 2026. Status: Stage 6A implementation ready for review; real microphone/phone acceptance remains pending.
+Updated 23 November 2026. Owner policy: [latest edit wins automatically](LATEST_EDIT_POLICY.md), regardless of editor; no conflict-resolution screen. Superseded versions stay privately recoverable. This replaces manual conflict-choice proposals; the isolated selector/journal are now implemented and verified below, but not connected to the app.
 
-Latest checkpoint: [Stage 6A recording/save/playback](STAGE_6A_REVIEW.md), approved on 3 November. Latest passing results cover 34 unit/integration checks and nine focused UI journeys with generated audio, plus a Release Simulator build. Actual microphone/permission/device tests and a largest-text contrast audit finding remain open. Earlier owner reviews and Stage 5 Safari automation remain pending. Stop before 6B transcription; no installation/model/account changes are authorized.
+Latest checkpoint: [automatic latest-edit recovery](RECOVERY_JOURNAL_REVIEW.md) passes 51 isolated recovery checks, 42 foundation regressions and an iOS source type-check. No live library, database migration, retained folder bookmark or app UI is connected. Next proposed increment: disposable linked text-library and conditional repository/folder-status integration. Stop for owner review.
+
+Previous checkpoint: [backup controls and folder delivery](BACKUP_CONTROLS_REVIEW.md) are implemented and Simulator-tested. Restored copies are separate and read-only. Passed: 75 unit/integration tests, four focused UI checks across runs and a Release build. Real iCloud transfer and phone acceptance remain pending. Next proposed checkpoint is the live Obsidian reconciliation design; stop for owner review.
+
+19 November checkpoint: The [inline editing visual review](INLINE_EDITING_REVIEW.md) covers tap-to-edit, save on Back, top-right pin icons, distinct pinned/regular groups sorted by latest edit and inline Area bubbles. The existing V6 model is unchanged. Checks passed: 57 unit/integration tests, seven focused UI journeys and a Release Simulator build. The owner deferred [priority/urgency](STAGE_7C_PRIORITY_URGENCY_PLAN.md); pinning is sufficient for now, and its proposed V7 upgrade is unnecessary. Next proposed discussion: the M2 data-trust phase—portable backup/restore first, with live Markdown/Obsidian architecture and CloudKit reviewed separately before implementation. This does not declare M1 or physical-device acceptance complete. Earlier Areas, pinning and transcription evidence remains available. Phone acceptance remains pending.
+
+Prior checkpoint: [Stage 6A recording/save/playback](STAGE_6A_REVIEW.md), approved on 3 November. Latest passing results cover 34 unit/integration checks and nine focused UI journeys with generated audio, plus a Release Simulator build. Actual microphone/permission/device tests and a largest-text contrast audit finding remain open. Earlier owner reviews and Stage 5 Safari automation remain pending. Stage 6B integration follows the separately approved pilot and V4 model.
 
 Earlier milestones: Stage 3A local text saving, Stage 3B text/URL Share Sheet capture and the owner-requested reading/list fixes are implemented and Simulator-tested. Their review documents retain the evidence; the original setup observations below are historical.
 
@@ -93,9 +99,13 @@ Audio retention, speech languages, AI consent/provider, collection rules, sync/r
 
 ## Live editable Markdown folder — SYNC-09 (documentation update)
 
+23 November recovery/UI design checkpoint: the owner accepted the isolated foundation. [Screen review](VAULT_RECOVERY_REVIEW.md) and [recovery contract](VAULT_RECOVERY_DESIGN.md) propose a private journal alongside V6, observed-state replay, generation-safe disconnect and conditional note/metadata application. Next proposed build is journal plus a fake-store runner only; no live schema/bookmark/connection changes. Await review before coding that storage increment.
+
+23 November next-stage review: the owner accepted backup controls and requested continuation. [Two-way editing review](OBSIDIAN_EDITING_REVIEW.md) and [reconciliation design](OBSIDIAN_RECONCILIATION_DESIGN.md) define the next isolated codec/planner foundation and later journal/permission gates. This checkpoint is documentation only; no live-vault linkage, schema migration or retained bookmark is implemented. Await review of the bounded foundation before coding.
+
 The owner explicitly requests opening the notes folder as an Obsidian vault, editing its Markdown files externally and seeing changes in MyBrainApp, with app edits updating the same files. Existing PRD section 4.6 SYNC-04/05/06 already covers portable Markdown/JSON export, iCloud Drive snapshots and restore; those requirements are reused and retained. New **SYNC-09**, detailed in PRD section 4.6.1, adds live two-way reconciliation. A periodic export is not live editing, and a live folder is not an independent versioned backup.
 
-Proposed M2 architecture/reconciliation review: decide file-primary versus database mirroring versus another coherent design; specify IDs, base revisions/hashes, metadata/unknown Markdown preservation, file-provider permissions and coordination, renames/deletions, conflict recovery, existing-store migration, attachment references and CloudKit loop prevention. No ownership/storage choice or schema/permission implementation is authorized by this requirement update. Delivery priority and whether SYNC-09 is a first-App-Store-release gate remain explicit product decisions.
+Proposed M2 architecture/reconciliation review: decide file-primary versus database mirroring versus another coherent design; specify IDs, base revisions/hashes, metadata/unknown Markdown preservation, file-provider permissions and coordination, renames/deletions, conflict recovery, existing-store migration, attachment references and CloudKit loop prevention. No ownership/storage choice or schema/permission implementation is authorized by this requirement update. On 19 November the owner made two-way Obsidian editing a first-usable-release requirement for MacBook access, while allowing consideration of a demonstrated low-effort Mac app alternative. A Mac alternative must also support Areas, pinning and adding photos, videos and audio. It has not been selected and SYNC-09 is not cancelled. Initial App Store sequencing remains separate. See [desktop access comparison](DESKTOP_ACCESS_DECISION.md).
 
 Acceptance evidence: externally create/edit/rename a note and see the app reconcile it; edit in-app and verify the same file; preserve exact Unicode/multiline content, IDs and unsupported frontmatter; retain both versions on offline/concurrent file/app/cloud conflicts; survive partial writes, revoked access, missing placeholders and provider delays without erasure; recover intentional deletions under a reviewed policy; expose last reconciliation/pending/error state and manual retry; verify historical snapshots stay unchanged and clean restore works. Test actual Obsidian/editor, OS and file-provider combinations. iOS background watching and exact propagation times are not promised.
 
@@ -105,9 +115,53 @@ The owner’s release direction is a working native iPhone app with offline reco
 
 The owner deferred their earlier manual review and requested the next stage on 3 November. See [Stage 6 voice plan](STAGE_6_VOICE_PLAN.md). The owner approved 6A with “start” after reviewing microphone access, V3 storage/migration and retention. Recording/save/playback and recovery are implemented; [actual results and limits](STAGE_6A_REVIEW.md) distinguish generated fixtures from unverified microphone input. 6B separately reviews transcription, preserving the owner's Parakeet interest. Earlier acceptance and physical-device gates remain pending. This extends the five-checkpoint prototype plan without declaring full PRD M1 complete.
 
+## Stage 7A · Manual filing in Areas
+
+The approved [Stage 7A plan](STAGE_7A_AREAS_PLAN.md) is implemented. V5 imports existing Area definitions and saves multiple assignments per note. See the [review](STAGE_7A_AREAS_REVIEW.md) for verification.
+
+## Stage 7B · Pinning
+
+The approved [pinning plan](STAGE_7B_PINNING_PLAN.md) is implemented with V6. See the [screenshots and verification](STAGE_7B_PINNING_REVIEW.md).
+
+## Portable data and external AI · 19 November agreement
+
+23 November subsequent approval: “Looks good. Move to next” authorised [backup controls/folder delivery](BACKUP_CONTROLS_PLAN.md). The [visual review](BACKUP_CONTROLS_REVIEW.md) records completed export/restore UI, one-operation folder access, stable history and persistent read-only recovered libraries. The V6 model is unchanged. This supersedes the UI/folder-delivery deferral below for this increment only. Automatic iCloud backup, live Obsidian reconciliation, AI write-back/MCP and phone acceptance remain pending.
+
+23 November approved implementation: [local backup/clean-restore foundation](LOCAL_BACKUP_REVIEW.md) passes 69 unit/integration tests (12 new backup cases) and a Release Simulator build. It retains the current V6 model, preserves committed notes/Areas/pins/transcripts/original audio and publishes only new destinations. Failed or corrupt imports do not replace the running library. Actual generated synthetic files are retained for review. Export/restore UI, selected-folder delivery/permissions, iCloud timing, two-way Obsidian editing, AI write-back/MCP and physical-device acceptance remain unimplemented/unverified. Stop for owner review before the next increment.
+
+23 November checkpoint: [portable storage proposal](PORTABLE_STORAGE_REVIEW.md), [engineering draft](PORTABLE_STORAGE_CONTRACT_DRAFT.md) and a synthetic Obsidian folder are ready for review. Fixture consistency checks passed; no exporter/importer, live reconciliation, schema migration, AI connection or app feature was implemented. Proposed first build is local export plus clean restore before iCloud/live-vault increments. SYNC-09 remains required for the first usable release unless a Mac alternative is accepted.
+
+20 November checkpoint: the [isolated Mac build succeeded](MAC_FEASIBILITY_REVIEW.md), but interface inspection stalled and was interrupted. Editing/Areas/pin and shared-library behaviour remain unverified; no Mac release or desktop-route replacement is accepted. Temporary build artifacts are no longer available.
+
+The owner agreed to the bounded Mac feasibility check while requiring periodic iCloud/Obsidian-ready Markdown exports and a future route for external AI reflection/categorisation through a selected folder or MCP. See [portable-data/AI plan](PORTABLE_DATA_AI_PLAN.md) for checkpoints, acceptance and boundaries. A folder-based AI route can precede custom MCP; no AI account, private-data upload or paid service is authorised. Snapshots remain separate from live two-way Obsidian editing. SYNC-09 stays in scope unless a Mac alternative is accepted. Priority/urgency remain deferred. Storage migration and write-back contracts need review before implementation.
+
 ## Later product gates
 
 - Complete the PRD's broader M0: persistence/CloudKit/macOS compatibility and device speech feasibility; investigate Watch/Siri and CarPlay limits without promising support.
-- Complete dependable capture and organisation (PRD M1), including P0 Share Sheet capture in the first iPhone MVP, then sync/export/restore and P1 iPhone Action Button/Control Center voice shortcuts (M2). Review SYNC-09 live editable Markdown interoperability separately in M2; priority/release gating and reconciliation architecture remain open.
+- Complete dependable capture and organisation (PRD M1), including P0 Share Sheet capture in the first iPhone MVP, then sync/export/restore and P1 iPhone Action Button/Control Center voice shortcuts (M2). Review SYNC-09 live editable Markdown interoperability separately in M2; it is now required for the first usable release unless the owner accepts a demonstrated low-effort Mac alternative. Reconciliation architecture and App Store sequencing remain open.
 - Add opt-in asynchronous intelligence (M3), gated companion capture with baseline Watch Record/Stop/save and P1 primary-action double tap where supported (M4), desktop/iPad experiences (M5) and release readiness (M6).
 - Revisit estimates after each verified checkpoint. Record architecture and test details only as decisions become concrete.
+
+## 25 November 2026 · visual status and car preview refinement
+
+The [mission map](mission-map/index.html) now emphasises milestone gates with large badges, rings and bars. The isolated CarPlay preview now has a horizontal 5:3 canvas: one complete Simulator journey passed, with eight full-display screenshots and ratio checks. [Review the layout](CARPLAY_LANDSCAPE_REVIEW.md). Real microphone/CarPlay-host integration and device acceptance remain pending; no new feature milestone is silently activated.
+
+## 25 November 2026 · independent continuation for evening review
+
+The owner deferred manual review until this evening and authorised bounded independent work. Photo picker/save now passes four isolated UI journeys. S1 shortcut navigation passes two UI journeys, 13 native state assertions and iOS18 component type-check. Phone Pause/play/Resume/Save/Delete passes four fixture journeys and 11 storage checks; the follow-up waveform journey also passes. Actual microphone acceptance remains pending. [Review all current checkpoints](EVENING_REVIEW_2026_11_25.md). The typed clarification supersedes hold/lock; adding recordings and automatic asynchronous transcription now have a [concrete storage/queue proposal](MULTI_AUDIO_AND_AUTOTRANSCRIPTION_PLAN.md), not an activated migration or network service.
+
+## 25 November 2026 · S2 Control Centre entry
+
+The isolated native WidgetKit control now appears in the actual Simulator controls gallery. Gallery/add/tap, warm navigation and opening after app termination pass a final 41-second journey, with microphone off until Record is tapped. [Screenshots and evidence](CONTROL_CENTRE_REVIEW.md). Physical-phone/lock-screen/Action Button and direct-start Live Activity acceptance remain separate. Original app/project/model/account settings are unchanged; no merge or push.
+
+## 28 November 2026 · MyMind mobile design alignment
+
+The owner directed Jot’s design/UX to follow MyMind closely, with platform-appropriate layouts. Public iPhone references were inspected and a [clickable 12-surface proposal](mymind-mobile/index.html) plus [screen mapping/checkpoints](MYMIND_MOBILE_REDESIGN.md) are prepared. This supersedes the earlier custom pink-gradient/orb appearance while preserving Jot’s existing functional requirements. Review this concrete direction before the shared-screen/native navigation refactor; no app-wide refactor, storage/permission/account change or new AI feature is active.
+
+## 28 November 2026 · redesign parked; functional work resumes
+
+The owner parked the MyMind redesign. Preserve its proposal, keep the existing native UI and resume functional checkpoints. Next bounded work combines the already-tested phone recording controls and S1/S2 recorder entry into one isolated preview, without activating multi-audio/storage/AI-job changes. GitHub visibility/publication is being checked separately; this instruction does not authorise a push.
+
+## 28 November · combined voice preview checked
+
+Existing phone recorder controls, S1 navigation and S2 native Control Centre run together in one separate current-source preview. Seven UI journeys and 11 audio-storage checks pass; 108 original source files remain unchanged. [Visual review](UNIFIED_VOICE_REVIEW.md). No migration, main-app integration, account/permission change, commit or push. Stop for review before main-app integration. MyMind redesign remains parked; physical microphone/phone acceptance and multi-audio/automatic transcription storage scope remain open.
