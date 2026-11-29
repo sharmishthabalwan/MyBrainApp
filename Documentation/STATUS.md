@@ -54,7 +54,7 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 5. Apple Watch app.
 6. CarPlay, once Apple grants the permission.
 7. App Store release.
-8. Android (timing to be confirmed by the owner).
+8. Android, after the iPhone version is released (owner decision, 29 November).
 
 In parallel, the owner starts paid Apple Developer enrolment so the CarPlay request can be filed early.
 
