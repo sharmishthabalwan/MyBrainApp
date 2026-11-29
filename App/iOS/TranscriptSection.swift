@@ -1,0 +1,116 @@
+import SwiftUI
+
+struct TranscriptSection: View {
+    @ObservedObject var store: LibraryStore
+    let asset: AudioAsset
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var availability: TranscriptionAvailability?
+    @State private var transcripts: [Transcript] = []
+    @State private var message: String?
+    @State private var runID: UUID?
+
+    private var saved: Transcript? {
+        transcripts.filter(\.hasSavedText).max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
+    }
+
+    private var latest: Transcript? {
+        transcripts.max { $0.updatedAt < $1.updatedAt }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Transcript")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if store.showsTranscriptionFixture {
+                Text("Generated test transcript")
+                    .font(.footnote)
+                    .accessibilityIdentifier("transcriptFixtureNotice")
+            }
+            if let saved {
+                Text(localeName(saved.locale))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(saved.text)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("savedTranscript")
+            }
+            if let message {
+                Text(message)
+                    .font(.footnote)
+                    .accessibilityIdentifier("transcriptionMessage")
+            }
+            if runID != nil {
+                ProgressView("Transcribing…")
+                Button("Cancel transcription") {
+                    Task { await store.cancelTranscription() }
+                }
+                .accessibilityIdentifier("cancelTranscriptionButton")
+            } else {
+                switch availability {
+                case .ready(let locale):
+                    let label = latest?.status == .failed ? "Retry transcription" : saved == nil ? "Transcribe" : "Transcribe again"
+                    Button(label) { runID = UUID() }
+                        .buttonStyle(.bordered)
+                        .tint(.primary)
+                        .disabled(scenePhase != .active)
+                        .accessibilityIdentifier("transcribeButton")
+                    if saved?.locale != locale {
+                        Text(localeName(locale)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                case .unavailable(let reason):
+                    Text(reason.localizedDescription)
+                        .font(.footnote)
+                        .accessibilityIdentifier("transcriptionUnavailable")
+                case nil:
+                    if message == nil { ProgressView("Checking transcription…") }
+                }
+            }
+        }
+        .task { await load() }
+        .task(id: runID) {
+            guard runID != nil else { return }
+            await run()
+        }
+    }
+
+    private func load() async {
+        do {
+            transcripts = try await store.transcripts(noteID: asset.noteID)
+            message = latest?.failure?.localizedDescription
+            availability = try await store.transcriptionAvailability()
+        } catch {
+            message = "Transcription could not load. Your recording is still saved. Reopen the app to retry."
+        }
+    }
+
+    private func run() async {
+        defer { runID = nil }
+        guard scenePhase == .active, !Task.isCancelled else { return }
+        message = nil
+        do {
+            let result = try await store.transcribe(asset)
+            transcripts.removeAll { $0.id == result.id }
+            transcripts.append(result)
+        } catch {
+            if let failure = error as? TranscriptionFailure {
+                switch failure {
+                case .unsupportedOS, .unsupportedDevice, .unsupportedLanguage, .assetsMissing:
+                    availability = .unavailable(failure)
+                default:
+                    message = failure.localizedDescription
+                }
+            } else {
+                message = "Transcription could not be saved. Your recording is still saved. Try again."
+            }
+            if let values = try? await store.transcripts(noteID: asset.noteID) {
+                transcripts = values
+            }
+        }
+    }
+
+    private func localeName(_ identifier: String) -> String {
+        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+}
