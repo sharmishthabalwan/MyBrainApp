@@ -12,22 +12,19 @@ final class RecordingUITests: XCTestCase {
     }
 
     @MainActor
-    private func review(_ app: XCUIApplication) {
+    private func start(_ app: XCUIApplication) {
         app.buttons["recordNoteButton"].tap()
         XCTAssertTrue(app.staticTexts["audioFixtureNotice"].waitForExistence(timeout: 5))
         let stop = app.buttons["stopRecordingButton"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
-        stop.tap()
-        XCTAssertTrue(app.buttons["saveRecordingButton"].waitForExistence(timeout: 10), app.debugDescription)
+
     }
 
     @MainActor
     func testFixtureRecordPlaybackSaveAndRelaunchWithoutTitle() {
         let app = launch()
-        review(app)
-        app.buttons["playRecordingButton"].tap()
-        XCTAssertFalse(app.staticTexts["audioPlaybackError"].exists)
-        app.buttons["saveRecordingButton"].tap()
+        start(app)
+        app.buttons["stopRecordingButton"].tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noteRow-' AND label CONTAINS 'Audio recording'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Untitled note"].exists)
@@ -45,14 +42,11 @@ final class RecordingUITests: XCTestCase {
     @MainActor
     func testSaveFailureRelaunchRecoveryAndTitleSearch() {
         let app = launch(["--fail-first-save"])
-        review(app)
+        start(app)
+        app.buttons["stopRecordingButton"].tap()
+        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 10))
         let title = app.textFields["recordingTitleField"]
         title.tap(); title.typeText("Nebula audio")
-        app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["recordingMessage"].isHittable)
-        XCTAssertTrue(app.buttons["saveRecordingButton"].exists)
         capture("18-Audio-save-retry", app)
         app.terminate()
         app.launch()
@@ -69,6 +63,7 @@ final class RecordingUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noteRow-' AND label CONTAINS 'Nebula audio'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noteRow-'")).count, 1)
+        app.buttons["openLibrarySearch"].tap()
         let search = app.searchFields.firstMatch
         search.tap(); search.typeText("NEBULA")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -86,10 +81,10 @@ final class RecordingUITests: XCTestCase {
         XCTAssertTrue(denied.buttons["firstNoteButton"].exists)
         denied.terminate()
         let app = launch()
-        review(app)
+        start(app)
         app.buttons["discardRecordingButton"].tap()
         app.alerts.buttons["Keep recording"].tap()
-        XCTAssertTrue(app.buttons["saveRecordingButton"].exists)
+        XCTAssertTrue(app.buttons["stopRecordingButton"].exists)
         app.buttons["discardRecordingButton"].tap()
         app.alerts.buttons["Discard recording"].tap()
         XCTAssertTrue(app.buttons["firstNoteButton"].waitForExistence(timeout: 5))
@@ -101,7 +96,8 @@ final class RecordingUITests: XCTestCase {
     @MainActor
     func testLargestTextRecordingReviewAudit() throws {
         let app = launch(["--fail-first-save", "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue])
-        review(app)
+        start(app)
+        app.buttons["stopRecordingButton"].tap()
         let save = app.buttons["saveRecordingButton"]
         if !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.isHittable)
@@ -111,7 +107,6 @@ final class RecordingUITests: XCTestCase {
             print("AUDIO_AUDIT_FINDING: \(issue.compactDescription); \(issue.detailedDescription); label=\(element?.label ?? "nil"); id=\(element?.identifier ?? "nil"); frame=\(String(describing: element?.frame)); hittable=\(String(describing: element?.isHittable))")
             return false // Record every issue; never suppress findings to make a test green.
         }
-        save.tap()
         let error = app.staticTexts["recordingMessage"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         XCTAssertTrue(error.isHittable)

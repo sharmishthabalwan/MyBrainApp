@@ -20,10 +20,19 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var audioRecoveryError: String?
     private var isRecoveringAudio = false
     var audioVault: AudioVault? { repository?.audioVault }
+    @Published private(set) var areaCatalog = AreaCatalog()
+    @Published private(set) var areasReady = false
+    @Published private(set) var areasError: String?
+    @Published private(set) var areasBusy = false
+    private var detailDrafts: [UUID: NoteDetailDraft] = [:]
     private var repository: NoteRepository?
+    private var transcriptionService: TranscriptionService?
+    private var transcriptionUsesFixture = false
+    var showsTranscriptionFixture: Bool { transcriptionUsesFixture }
     private var shareImportEnabled = true
     private var shareTestSession: UUID?
     private let storeURL: URL?
+    var preferenceScope: String { storeURL?.deletingLastPathComponent().lastPathComponent ?? "library" }
     private let beforeCommit: (@Sendable () throws -> Void)?
     private var failFirstLoad = false
     private var failFirstSearch = false
@@ -52,6 +61,7 @@ final class LibraryStore: ObservableObject {
             } else {
                 beforeCommit = nil
             }
+            transcriptionUsesFixture = storeURL != nil && arguments.contains("--transcript-test-fixture")
             failFirstLoad = arguments.contains("--fail-first-load")
             failFirstSearch = arguments.contains("--fail-first-search")
         } else {
@@ -83,15 +93,92 @@ final class LibraryStore: ObservableObject {
             }
             guard let repository else { throw NoteStoreError.storeUnavailable }
             notes = try await repository.notes()
+            if transcriptionService == nil {
+                await prepareTranscription(repository)
+            }
             loadError = nil
             isReady = true
             notesRevision += 1
+            await loadAreas()
             await importShares()
             await recoverRecordings()
         } catch {
             loadError = (error as? NoteStoreError ?? .storeUnavailable).localizedDescription
             isReady = false
         }
+    }
+
+    func loadAreas() async {
+        guard let repository, !areasReady, !areasBusy else { return }
+        areasBusy = true
+        defer { areasBusy = false }
+        let preference = UserDefaults.standard.object(forKey: AreaPreference.storageKey(scope: preferenceScope))
+        // A value of the wrong type is unreadable, distinct from a missing preference.
+        let legacy = preference.map { $0 as? Data ?? Data() }
+        do {
+            areaCatalog = try await repository.areaPersistence.load(legacy: legacy)
+            areasReady = true
+            areasError = nil
+        } catch {
+            areasError = error.localizedDescription
+        }
+    }
+
+    func saveArea(_ area: AreaPreference) async throws {
+        try await changeAreas { try await $0.save(area) }
+    }
+
+    func deleteArea(_ id: String) async throws {
+        try await changeAreas { try await $0.delete(id: id) }
+    }
+
+    func assignAreas(_ ids: Set<String>, to noteID: UUID) async throws {
+        try await changeAreas { try await $0.assign(noteID: noteID, areaIDs: ids) }
+    }
+
+    private func changeAreas(_ change: (AreaPersistence) async throws -> AreaCatalog) async throws {
+        guard areasReady, !areasBusy, let repository else { throw AreaStoreError.unavailable }
+        areasBusy = true
+        defer { areasBusy = false }
+        areaCatalog = try await change(repository.areaPersistence)
+    }
+
+    private func prepareTranscription(_ repository: NoteRepository) async {
+        do {
+            _ = try await repository.transcriptPersistence.recoverInterrupted()
+            let engine: any TranscriptionEngine
+            #if DEBUG
+            engine = transcriptionUsesFixture ? UITestTranscriptionEngine() : AppleTranscriptionEngine()
+            #else
+            engine = AppleTranscriptionEngine()
+            #endif
+            transcriptionService = TranscriptionService(
+                engine: engine, persistence: repository.transcriptPersistence, vault: repository.audioVault
+            )
+        } catch {
+            // A failed transcript recovery should leave the library and playback usable.
+        }
+    }
+
+    func transcriptionAvailability() async throws -> TranscriptionAvailability {
+        guard let transcriptionService else { throw NoteStoreError.storeUnavailable }
+        return await transcriptionService.availability()
+    }
+
+    func transcripts(noteID: UUID) async throws -> [Transcript] {
+        guard let repository else { throw NoteStoreError.storeUnavailable }
+        return try await repository.transcriptPersistence.transcripts(noteID: noteID)
+    }
+
+    func transcribe(_ asset: AudioAsset) async throws -> Transcript {
+        guard let transcriptionService else { throw NoteStoreError.storeUnavailable }
+        let transcript = try await transcriptionService.run(asset: asset)
+        notesRevision += 1
+        return transcript
+    }
+
+    func cancelTranscription() async {
+        await transcriptionService?.cancel()
     }
 
     func importShares() async {
@@ -207,6 +294,38 @@ final class LibraryStore: ObservableObject {
         recoveredRecordings.removeAll { $0.id == draft.id }
     }
 
+    func exportBackup(to destination: URL) async throws -> PortableLibrary {
+        guard isReady, areasReady, !isImporting, let repository else { throw NoteStoreError.storeUnavailable }
+        let id = try BackupPreferences.libraryID(scope: preferenceScope)
+        return try await LocalBackup.export(repository, libraryID: id, to: destination)
+    }
+
+    func detailDraft(for id: UUID) -> NoteDetailDraft {
+        if let draft = detailDrafts[id] { return draft }
+        let draft = NoteDetailDraft(id: id, note: notes.first { $0.id == id })
+        detailDrafts[id] = draft
+        return draft
+    }
+
+    func releaseDraft(_ draft: NoteDetailDraft) {
+        if !draft.hasChanges && !draft.saving { detailDrafts.removeValue(forKey: draft.id) }
+    }
+
+    func persistInlineNote(id: UUID, title: String, body: String, revision: Int64) async throws -> Note {
+        try await save(id: id, title: title, content: body, expectedRevision: revision)
+        guard let note = notes.first(where: { $0.id == id }) else { throw NoteStoreError.missingNote }
+        return note
+    }
+
+    func setPinned(id: UUID, isPinned: Bool) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let saved = try await repository.setPinned(id: id, isPinned: isPinned)
+        if let index = notes.firstIndex(where: { $0.id == saved.id }) {
+            notes[index] = saved
+        }
+        notesRevision += 1
+    }
+
     func save(id: UUID, title: String, content: String, expectedRevision: Int64?) async throws {
         guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
         let saved = try await repository.save(id: id, title: title, content: content, expectedRevision: expectedRevision)
@@ -221,6 +340,16 @@ final class LibraryStore: ObservableObject {
 }
 
 #if DEBUG
+private struct UITestTranscriptionEngine: TranscriptionEngine {
+    let identifier = "fixture.ui"
+    func availability(requestedLocale: String) async -> TranscriptionAvailability {
+        .ready(locale: requestedLocale)
+    }
+    func transcribe(file: URL, locale: String) async throws -> String {
+        "Generated transcript fixture: a cobalt telescope."
+    }
+}
+
 /// Thread-safe, one-shot fault injection used only with an isolated UI-test store.
 final class FailOnce: @unchecked Sendable {
     private let lock = NSLock()

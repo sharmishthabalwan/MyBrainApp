@@ -3,6 +3,54 @@ import UIKit
 
 final class ScreenReviewTests: XCTestCase {
     @MainActor
+    func testBrowseThreeTabsAndReturnToCapture() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-store", UUID().uuidString]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.buttons["All"].waitForExistence(timeout: 15))
+        for name in ["Areas", "Insights", "All"] {
+            let button = tabs.buttons[name]
+            button.tap()
+            XCTAssertTrue(button.isSelected, app.debugDescription)
+            capture("Browse-\(name)")
+        }
+        app.buttons["newNoteButton"].tap()
+        XCTAssertTrue(app.textViews["noteBodyEditor"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testHomeFilterAndPersistentSort() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-store", UUID().uuidString]
+        app.launch()
+        for body in ["Read https://example.com/article", "A plain text note"] {
+            let compose = app.buttons["newNoteButton"]
+            XCTAssertTrue(compose.waitForExistence(timeout: 15))
+            compose.tap()
+            let field = app.textViews["noteBodyEditor"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText(body)
+            app.buttons["saveNoteButton"].tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        }
+        capture("Browse-All-with-notes")
+        app.buttons["homeFilter"].tap()
+        app.buttons["Contains a link"].tap()
+        app.buttons["Oldest first"].tap()
+        app.buttons["Show 1 note"].tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noteRow-'"))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("example.com"))
+        XCTAssertEqual(app.buttons["homeSort"].label, "Oldest first")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(app.buttons["homeSort"].label.contains("Oldest first"))
+    }
+
+    @MainActor
     func testTextCapturePasteEditAndRestart() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-store", UUID().uuidString]
@@ -39,37 +87,26 @@ final class ScreenReviewTests: XCTestCase {
         noteButton(in: app, title: "Offline text check").tap()
         let content = app.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, pastedText)
+        XCTAssertEqual(content.value as? String, pastedText)
         capture("04-Saved-note")
 
-        app.buttons["editNoteButton"].tap()
-        let editor = app.textViews["noteBodyEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let editor = app.textViews["noteContent"]
         editor.tap()
-        editor.typeText("\nA saved addition.")
+        editor.typeText(" A saved addition.")
         let editedText = try XCTUnwrap(editor.value as? String)
-        app.buttons["saveNoteButton"].tap()
-        XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, editedText)
-
-        app.buttons["editNoteButton"].tap()
         let editingTitle = app.textFields["noteTitleField"]
-        XCTAssertTrue(editingTitle.waitForExistence(timeout: 5))
         editingTitle.tap()
-        editingTitle.typeText(" discard me")
-        app.buttons["Cancel"].tap()
-        app.buttons["Keep editing"].tap()
-        XCTAssertTrue(editingTitle.exists)
-        app.buttons["Cancel"].tap()
-        app.buttons["Discard changes"].tap()
+        editingTitle.typeText(" revised")
+        app.buttons["backFromNoteButton"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
 
         app.terminate()
         app.launch()
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 15))
         noteButton(in: app, title: "Offline text check").tap()
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, editedText)
-        XCTAssertTrue(app.staticTexts["Offline text check"].exists)
+        XCTAssertEqual(content.value as? String, editedText)
+        XCTAssertTrue(app.textFields["noteTitleField"].exists)
         capture("05-After-restart")
     }
 
@@ -110,7 +147,7 @@ final class ScreenReviewTests: XCTestCase {
         note.tap()
         let content = app.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, text)
+        XCTAssertEqual(content.value as? String, text)
     }
 
     @MainActor
@@ -135,21 +172,21 @@ final class ScreenReviewTests: XCTestCase {
         note.tap()
         let content = app.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, text)
-        app.buttons["editNoteButton"].tap()
+        XCTAssertEqual(content.value as? String, text)
         let title = app.textFields["noteTitleField"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
         title.typeText("An optional title")
-        XCTAssertEqual(body.value as? String, text)
-        app.buttons["saveNoteButton"].tap()
+        XCTAssertEqual(content.value as? String, text)
+        app.buttons["backFromNoteButton"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         let renamed = noteButton(in: app, title: "An optional title")
         XCTAssertTrue(renamed.waitForExistence(timeout: 15))
         renamed.tap()
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, text)
+        XCTAssertEqual(content.value as? String, text)
     }
 
     @MainActor
@@ -194,7 +231,7 @@ final class ShareSheetTests: XCTestCase {
         row.tap()
         let content = target.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, text + "\n\n" + url)
+        XCTAssertEqual(content.value as? String, text + "\n\n" + url)
         XCTAssertFalse(target.staticTexts["Source links"].exists)
         target.terminate()
         target.launch()
@@ -221,7 +258,7 @@ final class ShareSheetTests: XCTestCase {
         let row = target.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Keep this text-only capture")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), target.debugDescription)
         row.tap()
-        XCTAssertEqual(target.descendants(matching: .any).matching(identifier: "noteContent").firstMatch.label, "Keep this text-only capture")
+        XCTAssertEqual(target.descendants(matching: .any).matching(identifier: "noteContent").firstMatch.value as? String, "Keep this text-only capture")
         retryHost.terminate()
     }
 
@@ -239,7 +276,7 @@ final class ShareSheetTests: XCTestCase {
         row.tap()
         let content = target.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, url)
+        XCTAssertEqual(content.value as? String, url)
         host.terminate()
     }
 
@@ -310,7 +347,7 @@ final class ShareSheetTests: XCTestCase {
         }
         XCTAssertTrue(share.waitForExistence(timeout: 10), safari.debugDescription)
         share.tap()
-        let activity = safari.descendants(matching: .any).matching(identifier: "MyBrain").firstMatch
+        let activity = safari.descendants(matching: .any).matching(identifier: "Jot").firstMatch
         if !activity.waitForExistence(timeout: 3), safari.buttons["More"].exists { safari.buttons["More"].tap() }
         XCTAssertTrue(activity.waitForExistence(timeout: 10), safari.debugDescription)
         activity.tap()
@@ -324,7 +361,7 @@ final class ShareSheetTests: XCTestCase {
         row.tap()
         let content = target.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 5))
-        XCTAssertEqual(content.label, url)
+        XCTAssertEqual(content.value as? String, url)
         safari.terminate()
     }
 
@@ -349,7 +386,7 @@ final class ShareSheetTests: XCTestCase {
         XCTAssertTrue(host.buttons["shareFixtureButton"].waitForExistence(timeout: 10))
         if let text { XCTAssertEqual(host.staticTexts["fixtureSourceText"].label, text) }
         host.buttons["shareFixtureButton"].tap()
-        let activity = host.descendants(matching: .any).matching(identifier: "MyBrain").firstMatch
+        let activity = host.descendants(matching: .any).matching(identifier: "Jot").firstMatch
         if !activity.waitForExistence(timeout: 3) {
             let more = host.buttons["More"]
             if more.exists { more.tap() }
@@ -380,7 +417,7 @@ final class NotePresentationUITests: XCTestCase {
         row.tap()
         let body = app.descendants(matching: .any).matching(identifier: "noteContent").firstMatch
         XCTAssertTrue(body.waitForExistence(timeout: 5))
-        XCTAssertEqual(body.label, url)
+        XCTAssertTrue(body.label == url || body.value as? String == url, "Native URL text is exposed as a Link label or TextView value")
         XCTAssertFalse(app.staticTexts["Source links"].exists)
         capture("11-Inline-web-link", app: app)
         let link = app.links.firstMatch
@@ -393,12 +430,12 @@ final class NotePresentationUITests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10))
         app.activate()
-        app.buttons["editNoteButton"].tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertEqual(editor.value as? String, url)
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        XCTAssertTrue(body.label == url || body.value as? String == url, "Native URL text is exposed as a Link label or TextView value")
         let title = app.textFields["noteTitleField"]
         XCTAssertFalse((title.value as? String ?? "").contains("Untitled note"))
-        app.buttons["Cancel"].tap()
+        app.buttons["backFromNoteButton"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(row.waitForExistence(timeout: 15))
