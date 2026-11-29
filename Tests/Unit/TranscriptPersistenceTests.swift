@@ -178,6 +178,26 @@ final class TranscriptPersistenceTests: XCTestCase {
         try await close(stack)
     }
 
+    func testModelIsInstalledOnlyOnRequestAndThenReady() async throws {
+        let root = try root(), asset = try await recording(root), stack = try await open(root)
+        let engine = InstallableFixtureTranscriber()
+        let service = TranscriptionService(engine: engine, persistence: stack.writer,
+            vault: AudioVault(root: root.appendingPathComponent("Audio")))
+        let before = await service.availability()
+        XCTAssertEqual(before, .unavailable(.assetsMissing))
+        do { _ = try await service.run(asset: asset); XCTFail("Ran without a model") }
+        catch { XCTAssertEqual(error as? TranscriptionFailure, .assetsMissing) }
+        let untouched = await engine.installRequests
+        XCTAssertEqual(untouched, 0) // Checking readiness and running never start a download.
+        let after = try await service.installModel()
+        XCTAssertEqual(after, .ready(locale: "en-IN"))
+        let requests = await engine.installRequests
+        XCTAssertEqual(requests, 1)
+        let transcript = try await service.run(asset: asset)
+        XCTAssertTrue(transcript.hasSavedText)
+        try await close(stack)
+    }
+
     func testUnavailableEngineCreatesNoJobOrPretendTranscript() async throws {
         let root = try root(), asset = try await recording(root), stack = try await open(root)
         let service = TranscriptionService(engine: FixtureTranscriber(availability: .unavailable(.assetsMissing)),
@@ -344,6 +364,17 @@ final class TranscriptPersistenceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), bytes)
         try await repo.close()
     }
+}
+
+private actor InstallableFixtureTranscriber: TranscriptionEngine {
+    nonisolated let identifier = "fixture.installable"
+    private var installed = false
+    private(set) var installRequests = 0
+    func availability(requestedLocale: String) async -> TranscriptionAvailability {
+        installed ? .ready(locale: requestedLocale) : .unavailable(.assetsMissing)
+    }
+    func transcribe(file: URL, locale: String) async throws -> String { "Generated fixture text" }
+    func installAssets(requestedLocale: String) async throws { installRequests += 1; installed = true }
 }
 
 private struct FixtureTranscriber: TranscriptionEngine {

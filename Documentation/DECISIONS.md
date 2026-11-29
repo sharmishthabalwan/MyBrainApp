@@ -2,6 +2,14 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 29 November 2026 · first iPhone run
+
+Decided by the owner while testing Jot on a real iPhone for the first time:
+
+- **Jot may download Apple's on-device speech model.** When the model is missing, the note shows a "Download speech model" button; the download starts only when the owner taps it. Transcription itself stays on the phone. This replaces the earlier "no model download" boundary of the transcription pilot. Third-party engines, server transcription and automatic downloads remain unapproved.
+- **Voice notes have an "Export recording" action** that hands a copy of the original audio to the iPhone share sheet. The saved original is not moved or changed.
+- **Signing uses the owner's free Personal Team.** The team ID is read from `Config/Local.xcconfig`, which is not committed.
+
 ## 29 November 2026 · takeover review and direction
 
 The owner moved development from ChatGPT/Codex to Claude and, after a full review, decided:
