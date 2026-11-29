@@ -22,7 +22,7 @@ The owner's explicit task and approved scope govern execution. Do not silently d
 - Original audio must survive failed transcription. Saved originals are never deleted automatically. AI must not silently rewrite original text.
 - Ten photos per note and 60-second videos by default, both configurable.
 - Two-way Obsidian editing is required for the first usable release. The latest complete edit from either side wins automatically; replaced versions are kept privately. There is no conflict-choice screen.
-- The first published version includes the Apple Watch app and the CarPlay app. An Android version is wanted; its timing is undecided.
+- The first published version includes the Apple Watch app and the CarPlay app. An Android version follows after the iPhone release.
 - Parked: the MyMind redesign, priority/urgency, CloudKit. No AI upload, remote enrichment, transcription service or MCP server is enabled.
 
 ## Working agreement

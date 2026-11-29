@@ -7,7 +7,7 @@ The dated record of owner decisions and approved scopes. Newest entries are at t
 The owner moved development from ChatGPT/Codex to Claude and, after a full review, decided:
 
 - **First published version includes the Apple Watch app and the car (CarPlay) app.** This breadth is the owner's explicit request; do not propose parking it.
-- **An Android version of the same app is wanted.** Whether it ships with the iPhone version or follows it is not yet decided.
+- **An Android version of the same app is wanted, and it follows the iPhone version.** It is not part of the first release. Keep the shared folder format stable so Android can read the same notes later.
 - **CloudKit is dropped from the roadmap.** The Obsidian folder in iCloud Drive is the Mac route; a second sync channel is not wanted.
 - **Get the app onto the real iPhone early.** Device testing comes before further feature breadth on the phone app.
 - **Obsidian sync:** keep the database primary, latest edit wins and replaced versions retained. Prove on-device access to the Obsidian iCloud folder with a thin end-to-end test before building further. Prefer "which side changed since the last sync" to decide a winner, and compare edit times only when both sides changed.
