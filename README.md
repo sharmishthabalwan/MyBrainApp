@@ -4,7 +4,7 @@ Jot is a native iPhone prototype for capturing and finding personal knowledge of
 
 GitHub: **[sharmishthabalwan/MyBrainApp](https://github.com/sharmishthabalwan/MyBrainApp)** · public as of the owner’s change on 28 November. [Remote versus local status](Documentation/GITHUB_STATUS.md).
 
-**For current feature status and review instructions, use the [work and review index](Documentation/WORKSTREAMS.md).** Parallel feature branches are separate previews; they are not all integrated into the original Jot app.
+**Start with [current status](Documentation/STATUS.md)** and the [decisions log](Documentation/DECISIONS.md). The links below are the historical review trail up to 28 November 2026; the older [work index](Documentation/WORKSTREAMS.md) is kept for reference. Parallel feature branches are separate previews; they are not all integrated into the original Jot app.
 
 **Status · Isolated latest-edit recovery ready for review, 23 November 2026.** Automatic newest-version selection and a private recovery journal pass 51 recovery checks, 42 foundation regressions and an iOS source type-check. See the [short review](Documentation/RECOVERY_JOURNAL_REVIEW.md). They are not connected to your library yet. Backup controls remain available; live Obsidian/iCloud interoperability and phone acceptance remain pending.
 
