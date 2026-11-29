@@ -2,6 +2,16 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 29 November 2026 · phone recording
+
+Decided by the owner after trying recording on the phone:
+
+- **Recording happens in place**, with the controls inline the way WhatsApp does it: tap to record, Pause, play back while paused, Resume, Delete with confirmation, and Save (the record control becomes Save). No separate recording screen, no hold or lock.
+- **Recording continues in the background and on the lock screen.** It no longer stops and saves on leaving the app. Real interruptions such as a call still stop the recording and save what was captured.
+- **Automatic transcription is approved, on the iPhone only.** One minute after a voice note is created, it is transcribed in the background without getting in the way, and the transcript is saved with the note. If that fails or cannot run, it runs the next time the app is in the foreground. No server and no automatic model download.
+- **Several recordings per note is parked** as a future feature with its own, independent migration (possibly merging voice notes into one note instead).
+- The lock-screen and Dynamic Island recording widget will use the voice-note button's gradient and Apple's default island behaviour. It is built separately, after the recording work lands.
+
 ## 29 November 2026 · first iPhone run
 
 Decided by the owner while testing Jot on a real iPhone for the first time:

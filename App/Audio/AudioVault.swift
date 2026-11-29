@@ -39,6 +39,9 @@ actor AudioVault {
             _ = try verifiedURL(asset)
             return current
         }
+        if current.asset == nil, !manager.fileExists(atPath: stagingURL(draft.id).path) {
+            try assembleParts(draft.id)
+        }
         let asset = try inspect(stagingURL(draft.id), draft: current)
         if let previous = current.asset, previous != asset { throw AudioCaptureError.changedFile }
         current.asset = asset
@@ -82,6 +85,35 @@ actor AudioVault {
         return url
     }
 
+    /// A new, empty file for the next stretch of recording between pauses. Each stretch is
+    /// closed (stopped) before the next starts, so every finished part is a complete, playable file.
+    func nextPartURL(_ draft: AudioDraft) throws -> URL {
+        let current = try readJournal(draft.id)
+        guard current.noteID == draft.noteID, !current.published, current.asset == nil else { throw AudioCaptureError.changedFile }
+        let folder = partsFolder(draft.id)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let values = try folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        guard values.isSymbolicLink != true, values.isDirectory == true else { throw AudioCaptureError.unavailable }
+        try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: folder.path)
+        let url = folder.appendingPathComponent(String(format: "part-%03d.m4a", try partURLs(draft.id).count))
+        guard !manager.fileExists(atPath: url.path) else { throw AudioCaptureError.changedFile }
+        return url
+    }
+
+    /// Playback of everything recorded so far while paused. The parts are only read; the
+    /// joined copy is a disposable derivative and the original parts are never changed.
+    func pausedPreviewURL(_ draft: AudioDraft) throws -> URL {
+        let current = try readJournal(draft.id)
+        guard current.noteID == draft.noteID, !current.published else { throw AudioCaptureError.changedFile }
+        let readable = try partURLs(draft.id).filter(Self.isReadable)
+        guard !readable.isEmpty else { throw AudioCaptureError.invalidRecording }
+        if readable.count == 1 { return readable[0] }
+        let preview = partsFolder(draft.id).appendingPathComponent("preview.m4a")
+        try removeIfPresent(preview)
+        try Self.join(readable, into: preview)
+        return preview
+    }
+
     func previewURL(_ draft: AudioDraft) throws -> URL {
         let ready = try finish(draft)
         guard let asset = ready.asset else { throw AudioCaptureError.invalidRecording }
@@ -96,6 +128,7 @@ actor AudioVault {
         let current = try readJournal(draft.id)
         guard current.asset == asset, current.noteID == draft.noteID else { throw AudioCaptureError.changedFile }
         // Never remove the saved original. Only its private recovery copies/journal.
+        try removeIfPresent(partsFolder(draft.id))
         try removeIfPresent(stagingURL(draft.id))
         try removeIfPresent(journalURL(draft.id))
         try syncDirectory(root.appendingPathComponent("Staging"))
@@ -110,12 +143,14 @@ actor AudioVault {
             try manager.removeItem(at: url)
             try syncDirectory(root.appendingPathComponent("Files"))
         }
+        try removeIfPresent(partsFolder(draft.id))
         try removeIfPresent(stagingURL(draft.id))
         try removeIfPresent(journalURL(draft.id))
         try syncDirectory(root.appendingPathComponent("Staging"))
     }
 
-    func recover() throws -> (drafts: [AudioDraft], issue: String?) {
+    /// `excluding` names a draft that is still being recorded; it is left untouched.
+    func recover(excluding active: Set<UUID> = []) throws -> (drafts: [AudioDraft], issue: String?) {
         try prepare()
         var drafts: [AudioDraft] = []
         var issue: String?
@@ -129,6 +164,7 @@ actor AudioVault {
             do {
                 guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
                       file.lastPathComponent == id.uuidString + ".json" else { throw AudioCaptureError.invalidRecording }
+                if active.contains(id) { continue }
                 var draft = try readJournal(id)
                 // Salvage only files the native decoder can actually reopen. Never erase failures.
                 if let ready = try? finish(draft) { draft = ready }
@@ -136,6 +172,10 @@ actor AudioVault {
             } catch {
                 issue = "Some recording recovery files could not be read. They have been retained."
             }
+        }
+        let unreadable = root.appendingPathComponent("Staging/Unreadable")
+        if let kept = try? manager.contentsOfDirectory(atPath: unreadable.path), !kept.isEmpty {
+            issue = "Part of a recording could not be read, probably because Jot was closed while it was recording. That part has been kept; the rest of the audio is available."
         }
         return (drafts.sorted { $0.createdAt < $1.createdAt }, issue)
     }
@@ -148,6 +188,107 @@ actor AudioVault {
             guard file.pathExtension == "m4a", let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { return true }
             return !knownIDs.contains(id)
         }
+    }
+
+    private func partsFolder(_ id: UUID) -> URL { root.appendingPathComponent("Staging/\(id.uuidString)-parts", isDirectory: true) }
+
+    private func partURLs(_ id: UUID) throws -> [URL] {
+        let folder = partsFolder(id)
+        guard manager.fileExists(atPath: folder.path) else { return [] }
+        return try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("part-") && $0.pathExtension == "m4a" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Joins the recorded parts into the single staging file that becomes the saved original.
+    /// A part that cannot be opened (for example the last one, if the app was ended while it
+    /// was still being written) is moved aside and kept, never deleted.
+    private func assembleParts(_ id: UUID) throws {
+        let parts = try partURLs(id)
+        let readable = parts.filter(Self.isReadable)
+        guard !readable.isEmpty else { throw AudioCaptureError.invalidRecording }
+        let unreadable = parts.filter { !readable.contains($0) }
+        if !unreadable.isEmpty {
+            let aside = root.appendingPathComponent("Staging/Unreadable", isDirectory: true)
+            try manager.createDirectory(at: aside, withIntermediateDirectories: true)
+            for part in unreadable {
+                try manager.moveItem(at: part, to: aside.appendingPathComponent("\(id.uuidString)-\(part.lastPathComponent)"))
+            }
+            try syncDirectory(aside)
+        }
+        let joined = partsFolder(id).appendingPathComponent("joined.m4a")
+        try removeIfPresent(joined)
+        if readable.count == 1 {
+            // A recording that was never paused keeps its exact recorded bytes.
+            try manager.copyItem(at: readable[0], to: joined)
+        } else {
+            try Self.join(readable, into: joined)
+        }
+        try syncFile(joined)
+        try manager.moveItem(at: joined, to: stagingURL(id))
+        try syncDirectory(root.appendingPathComponent("Staging"))
+    }
+
+    /// 64 kbps mono AAC at normal rates; lower rates (e.g. a 16 kHz headset) need a lower bit rate.
+    nonisolated static func encoderBitRate(for sampleRate: Double) -> Int {
+        sampleRate >= 32000 ? 64000 : 24000
+    }
+
+    nonisolated static func isReadable(_ url: URL) -> Bool {
+        guard let file = try? AVAudioFile(forReading: url) else { return false }
+        return file.length > 0
+    }
+
+    /// Decodes each part and encodes them, in order, into one AAC file at the first part's sample
+    /// rate. Parts recorded at another rate (for example after switching to a Bluetooth headset)
+    /// are converted.
+    nonisolated static func join(_ parts: [URL], into destination: URL) throws {
+        let first = try AVAudioFile(forReading: parts[0])
+        let rate = first.processingFormat.sampleRate
+        let output = try AVAudioFile(forWriting: destination, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: encoderBitRate(for: rate)])
+        let target = output.processingFormat
+        let chunk: AVAudioFrameCount = 8192
+        for part in parts {
+            try autoreleasepool {
+                let input = try AVAudioFile(forReading: part)
+                let source = input.processingFormat
+                if source == target {
+                    while input.framePosition < input.length {
+                        guard let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: chunk) else { throw AudioCaptureError.invalidRecording }
+                        try input.read(into: buffer, frameCount: chunk)
+                        if buffer.frameLength == 0 { break }
+                        try output.write(from: buffer)
+                    }
+                    return
+                }
+                guard let converter = AVAudioConverter(from: source, to: target) else { throw AudioCaptureError.invalidRecording }
+                var finished = false
+                var readError: Error?
+                while true {
+                    let capacity = AVAudioFrameCount(Double(chunk) * target.sampleRate / source.sampleRate) + 1024
+                    guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { throw AudioCaptureError.invalidRecording }
+                    var conversionError: NSError?
+                    let status = converter.convert(to: out, error: &conversionError) { _, state in
+                        if finished || input.framePosition >= input.length {
+                            finished = true; state.pointee = .endOfStream; return nil
+                        }
+                        guard let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: chunk) else {
+                            finished = true; state.pointee = .endOfStream; return nil
+                        }
+                        do { try input.read(into: buffer, frameCount: chunk) }
+                        catch { readError = error; finished = true; state.pointee = .endOfStream; return nil }
+                        state.pointee = .haveData
+                        return buffer
+                    }
+                    if let conversionError { throw conversionError }
+                    if let readError { throw readError }
+                    if out.frameLength > 0 { try output.write(from: out) }
+                    if status == .endOfStream || status == .error { break }
+                }
+            }
+        }
+        output.close()
     }
 
     private func inspect(_ url: URL, draft: AudioDraft) throws -> AudioAsset {
