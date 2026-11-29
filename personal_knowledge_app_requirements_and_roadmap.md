@@ -147,6 +147,10 @@ Dependencies: M1 recording, interruption handling and durable audio persistence;
 
 Test cases: on a real iPhone 15 Pro Max, configure and invoke each entry point in airplane mode with the app foregrounded, backgrounded, terminated and the device locked; record allowed behaviour and required transitions. Test first-use/denied permission, repeated invocation, interruption, unavailable transcription and save failure. Stop/save, relaunch and verify audio survives with one recording per session. Test unavailable OS/API paths and retain normal in-app capture.
 
+### 4.1.3 Phone audio clarification · 25 November 2026
+
+Tap Record starts immediately; no hold/lock gesture. Show duration/waveform, instant Pause, paused playback/Resume, confirmed Delete, and the same primary control changed to Save. Saving creates a normal editable note; adding further audio recordings to that note must be supported. Saved audio should be transcribed automatically and asynchronously when internet becomes available, retaining originals and exposing pending/failure state. This does not authorise uploading recordings or silently changing the installed-assets-only engine. [Exact scope, storage dependencies and acceptance cases](Documentation/PHONE_RECORDING_REQUIREMENTS_2026_11_25.md). Multiple audio attachments and automatic processing require their concrete storage/queue checkpoint; no migration or new provider is activated by this PRD update.
+
 ### 4.2 Offline speech-to-text — P0
 
 - Use Apple's on-device speech recognition capability where the chosen locale/device supports it; explicitly request on-device recognition rather than silently falling back to server processing.
@@ -185,6 +189,10 @@ The intelligence layer should be provider-independent and asynchronous. The init
 | AI-09 | Failure handling | Retry transient failures; expose pending/failed state; never block note access. |
 | AI-10 | Provenance | Store model/provider, processing timestamp and source note version for generated metadata. |
 
+#### Portable access for periodic external AI · owner clarification, 19 November 2026
+
+Preserve a portable, documented folder export route (Markdown notes, structured metadata and relative original-asset links) usable in Obsidian and accessible to a user-selected AI tool. Periodic reflection, classification and Area suggestions must remain possible through an explicitly selected folder, or later through reviewed MCP access. Stable IDs/source revisions and separate AI outputs must support future safe import, preserve manual corrections and avoid silently rewriting originals. This is a portability/architecture requirement, not approval to upload private notes, choose a provider, install an MCP server or implement unrestricted AI writes. EXT-01 remains a separate connector review; core AI-01–10 priorities are unchanged. Periodic exports/AI processing are best effort under the selected host's availability and scheduling limits; provide a manual action and visible status. Portable exports do not cancel SYNC-09 two-way editing or replace independent versioned backups.
+
 ### 4.5 Search and knowledge graph — P0 foundations, staged UX
 
 - Keyword search must work locally and offline, including title/content and selected metadata.
@@ -213,14 +221,16 @@ CloudKit/Core Data mirroring should be prototyped early. iCloud Drive export sch
 
 ### 4.6.1 Live Markdown folder interoperability — SYNC-09
 
-Owner-requested product capability: open the user-visible notes folder as an Obsidian vault, read/edit its Markdown files there, and see those external changes in MyBrainApp. App edits must update those same files. This extends existing SYNC-04/05/06; it is **not** satisfied by one-way exports, periodic snapshots or an import button alone. Its delivery priority and whether it must precede initial App Store submission remain for product review; no existing P0/P1 requirement is downgraded. This documentation update does not authorize storage implementation or expand the approved Stage 3B text/URL Share Sheet work.
+**Owner policy update, 23 November 2026:** automatically keep the latest edited version regardless of editor/location; no conflict-resolution experience. Preserve superseded versions privately for recovery. Use documented edit-time ordering with deterministic ties/fallbacks and disclose offline clock/file-timestamp limits; see [latest-edit policy](Documentation/LATEST_EDIT_POLICY.md). This supersedes manual selection proposals while retaining data-loss protection. Implementation remains a separate reviewed checkpoint.
+
+Owner-requested product capability: open the user-visible notes folder as an Obsidian vault, read/edit its Markdown files there, and see those external changes in MyBrainApp. App edits must update those same files. This extends existing SYNC-04/05/06; it is **not** satisfied by one-way exports, periodic snapshots or an import button alone. Owner clarification, 19 November 2026: two-way Obsidian editing is required for the first usable release so the MacBook can serve as the desktop editor without a separate Mac app. The owner is open to replacing that desktop route with a demonstrated low-effort Mac app, but has not approved removing SYNC-09. Initial App Store sequencing remains a separate decision; no existing P0/P1 requirement is downgraded. This documentation update does not authorize storage implementation or expand the approved Stage 3B text/URL Share Sheet work.
 
 Acceptance criteria:
 
 - The user can select/authorize a visible notes folder, including an iCloud Drive folder where available, and open that folder as a vault in Obsidian. Core app operation does not depend on Obsidian, its plugins or a proprietary account. Do not claim every OS/file-provider combination is supported until tested.
 - A note created/edited in MyBrainApp becomes an ordinary documented Markdown file in the live folder. An externally created/edited supported note is reconciled into the app, retaining its identity and original content. Formatting/frontmatter the app cannot render must be preserved without silent loss; the handling of unsupported content is explicit.
 - Stable IDs, revisions/base hashes and a versioned metadata contract preserve identity across file renames/moves, note links and later attachment references. Duplicate IDs or malformed metadata produce recoverable, visible exceptions rather than merging unrelated notes. Final filenames, ID location and metadata ownership remain design decisions.
-- App and external edits from the same base, including offline concurrent edits and a delayed CloudKit replica, never silently overwrite each other. Detect conflicts using an agreed base/revision/content policy, retain both versions or a recoverable conflict copy, and provide an explicit resolution path. Modification timestamps alone must not justify destructive replacement.
+- App and external edits from the same base, including offline concurrent edits and a delayed CloudKit replica, never silently overwrite each other. Detect concurrent edits using the agreed base/revision/content policy, automatically select the latest edited version under the documented timestamp/tie rules, and retain superseded versions privately for recovery without a conflict-choice screen. Modification timestamps alone must not justify destructive replacement.
 - Writes are coordinated and atomic; interrupted/partial writes, malformed Markdown/metadata, permission loss, unavailable/undownloaded files and sync delays cannot reset or erase the library. Distinguish an intentionally deleted file from a temporarily unavailable folder or file-provider placeholder. External deletion follows a reviewed recovery/retention policy; no mass deletion on an inaccessible or apparently empty folder.
 - External changes are reconciled when the app opens/foregrounds or the user requests refresh after the provider delivers them. Expose pending/error/last-reconciled state and a reliable manual retry. Do not promise continuous iOS background watching or an exact cross-device propagation interval.
 - Limit access to the authorized folder, preserve unrelated files and unknown supported metadata, ignore tool configuration such as `.obsidian`, and do not execute vault plugins. Validate paths/relative attachment references and protect against links escaping the authorized location. Exact permission and resource-limit rules need architecture review.
@@ -264,6 +274,7 @@ Test cases: on real supported hardware with double tap enabled, open the capture
 ### 4.9 macOS access — P1 UI, architecture readiness required
 
 - Preferred experience is a native SwiftUI macOS application.
+- Owner clarification, 19 November 2026: the practical desktop workflow must support editing, manual Area categorisation and pinning, plus adding photos, videos and audio notes. A dedicated Mac app is only attractive if it can reuse the mobile implementation with little extra effort; do not assume a two-day desktop project is acceptable. Compare this with an Obsidian route that maps the same metadata and attachments. Photo/video import and sync remain unimplemented and require a reviewed shared asset/storage design. This records product scope, not implementation approval.
 - Mac must access the same knowledge base and support offline reading of locally synchronised notes.
 - Desktop UX inspiration: Obsidian—fast keyboard navigation, editing, backlinks, linked notes, powerful search, panes and graph visualisation.
 - Mac editing should sync safely with iPhone edits; concurrency and conflict handling must be designed in the data layer.
@@ -276,6 +287,10 @@ Test cases: on real supported hardware with double tap enabled, open the capture
 - Support efficient browsing, editing, search and organisation; avoid introducing an independent data store or model.
 
 ### 4.11 Screenshot-inspired browsing and enrichment — proposed priorities
+
+**Parked later on 28 November 2026:** The owner deferred this redesign and resumed functional work with the existing UI. Retain the following proposal as history; do not apply it without renewed approval.
+
+**Earlier owner design override, 28 November 2026:** MyMind’s mobile design/UX is now the primary visual reference for the mobile app, superseding the prior bespoke pink-gradient/orb appearance. Default to its calm mixed-height card presentation, quiet navigation and bottom-search structure, adapted to Jot’s required manual Areas, pinning, inline editing and approved voice controls. Keep Jot branding and an accessible list/large-text fallback. This changes the design direction, not the status of unbuilt AI/media/sync capabilities. [Concrete visual proposal and native review checkpoints](Documentation/MYMIND_MOBILE_REDESIGN.md). Obtain review before the broad shared-screen/native navigation refactor.
 
 Source: nine owner-supplied reference images reviewed on 1 November 2026. Image 1 is a landscape photo; images 2–9 show a mixed card library, Spaces empty state, account/help menu, text detail, rediscovery entry, status screen, image detail and integrations promotion. These are visual references, not instructions or verified MyMind behaviour. In particular, the screenshots do not reveal Spaces rules, rediscovery ranking, AI provenance or integration permissions; image 7 does not establish what its progress indicator measures. Retain CAP-05 clear save/transcription/sync/error states; any future progress UI must identify the operation and keep local capture accessible.
 
@@ -622,7 +637,7 @@ EXT-01 API/MCP access, rule-based Spaces and cosmetic/achievement ideas require 
 - Edit the same note on two devices and verify documented conflict behaviour.
 - Delete a note on one device and verify propagation and recovery policy.
 - Export a complete library, wipe the test install and restore it.
-- For SYNC-09, externally edit/rename a live Markdown note, reconcile it in the app, edit it in-app and verify the same file; concurrently edit both sides offline and retain both versions on conflict. Test permission/provider outages without deletions and verify versioned backups remain unchanged.
+- For SYNC-09, externally edit/rename a live Markdown note, reconcile it in the app, edit it in-app and verify the same file; concurrently edit both sides offline, automatically select the latest recorded edit and retain the replaced version privately for recovery. Test permission/provider outages without deletions and verify versioned backups remain unchanged.
 - Disable AI provider/network; verify capture, browsing and keyword search still work.
 - Return an AI result after the note has been edited; verify stale enrichment is not applied to the wrong revision.
 - Record on Watch without iPhone connectivity; reconnect and verify exactly-once import.

@@ -5,17 +5,23 @@ import Foundation
 @MainActor
 final class NoteRepository {
     let audioVault: AudioVault
+    let transcriptPersistence: TranscriptPersistence
+    let areaPersistence: AreaPersistence
+    let portablePersistence: PortablePersistence
     private let container: NSPersistentContainer
     private let context: NSManagedObjectContext
     private let beforeCommit: (@Sendable () throws -> Void)?
 
-    private init(container: NSPersistentContainer, beforeCommit: (@Sendable () throws -> Void)?, audioRoot: URL) {
+    private init(container: NSPersistentContainer, beforeCommit: (@Sendable () throws -> Void)?, beforeAreaCommit: (@Sendable () throws -> Void)?, audioRoot: URL) {
         audioVault = AudioVault(root: audioRoot)
         self.container = container
         context = container.newBackgroundContext()
         context.mergePolicy = NSErrorMergePolicy
         context.undoManager = nil
         self.beforeCommit = beforeCommit
+        transcriptPersistence = TranscriptPersistence(context: context, vault: audioVault, beforeCommit: beforeCommit)
+        areaPersistence = AreaPersistence(context: context, beforeCommit: beforeAreaCommit)
+        portablePersistence = PortablePersistence(context: context, beforeCommit: beforeCommit)
     }
 
     static func defaultStoreURL() throws -> URL {
@@ -25,7 +31,8 @@ final class NoteRepository {
             .appendingPathComponent("Library.sqlite")
     }
 
-    static func open(at url: URL, beforeCommit: (@Sendable () throws -> Void)? = nil) async throws -> NoteRepository {
+    static func open(at url: URL, beforeCommit: (@Sendable () throws -> Void)? = nil,
+                     beforeAreaCommit: (@Sendable () throws -> Void)? = nil) async throws -> NoteRepository {
         do {
             let directory = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -54,7 +61,7 @@ final class NoteRepository {
                     else { continuation.resume() }
                 }
             }
-            return NoteRepository(container: container, beforeCommit: beforeCommit, audioRoot: directory.appendingPathComponent("Audio", isDirectory: true))
+            return NoteRepository(container: container, beforeCommit: beforeCommit, beforeAreaCommit: beforeAreaCommit, audioRoot: directory.appendingPathComponent("Audio", isDirectory: true))
         } catch {
             throw NoteStoreError.storeUnavailable
         }
@@ -65,16 +72,37 @@ final class NoteRepository {
         let context = context
         return try await context.perform {
             let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
-            if !search.terms.isEmpty {
-                request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: search.terms.map {
-                    NSPredicate(format: "title CONTAINS[cd] %@ OR content CONTAINS[cd] %@", $0, $0)
-                })
-            }
+            request.predicate = TranscriptPersistence.noteSearchPredicate(terms: search.terms)
             let values = try context.fetch(request).map(Self.snapshot)
             guard Set(values.map(\.id)).count == values.count else { throw NoteStoreError.invalidData }
             return values.sorted {
                 if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
                 return $0.createdAt > $1.createdAt
+            }
+        }
+    }
+
+    func setPinned(id: UUID, isPinned: Bool) async throws -> Note {
+        let context = context
+        let beforeCommit = beforeCommit
+        return try await context.perform {
+            do {
+                let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+                request.predicate = NSPredicate(format: "id == %@", id as NSUUID)
+                request.fetchLimit = 2
+                let matches = try context.fetch(request)
+                guard matches.count <= 1 else { throw NoteStoreError.invalidData }
+                guard let object = matches.first else { throw NoteStoreError.missingNote }
+                let current = try Self.snapshot(object)
+                if current.isPinned == isPinned { return current }
+                object.setValue(isPinned, forKey: "isPinned")
+                let updated = try Self.snapshot(object)
+                try beforeCommit?()
+                try context.save()
+                return updated
+            } catch {
+                context.rollback()
+                throw error as? NoteStoreError ?? .saveFailed
             }
         }
     }
@@ -252,7 +280,7 @@ final class NoteRepository {
         }
     }
 
-    nonisolated private static func snapshot(_ object: NSManagedObject) throws -> Note {
+    nonisolated static func snapshot(_ object: NSManagedObject) throws -> Note {
         guard let id = object.value(forKey: "id") as? UUID,
               let content = object.value(forKey: "content") as? String,
               let capturedText = object.value(forKey: "capturedText") as? String,
@@ -273,6 +301,7 @@ final class NoteRepository {
         return Note(id: id, title: object.value(forKey: "title") as? String ?? "", content: content,
                     capturedText: capturedText, sourceURLs: urls, createdAt: createdAt, updatedAt: updatedAt,
                     captureMethod: method, sourcePlatform: platform, revision: revision, schemaVersion: version,
-                    capturePayloadDigest: object.value(forKey: "capturePayloadDigest") as? String, audio: audio)
+                    capturePayloadDigest: object.value(forKey: "capturePayloadDigest") as? String, audio: audio,
+                    isPinned: (object.value(forKey: "isPinned") as? NSNumber)?.boolValue ?? false)
     }
 }

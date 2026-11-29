@@ -14,12 +14,10 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertFalse(row(app, containing: "Shopping").exists)
         capture("12-Search-title-and-body", app)
         trip.tap()
-        app.buttons["editNoteButton"].tap()
-        let editor = app.textViews["noteBodyEditor"]
+        let editor = app.textViews["noteContent"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText(" Nebula.")
-        app.buttons["saveNoteButton"].tap()
         let back = app.navigationBars["Note"].buttons.firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.tap()
@@ -95,7 +93,7 @@ final class LibrarySearchTests: XCTestCase {
         capture("15-Largest-text-library", app)
         try app.performAccessibilityAudit(for: [.contrast, .dynamicType, .hitRegion, .sufficientElementDescription, .textClipped, .trait])
         note.tap()
-        XCTAssertTrue(app.buttons["editNoteButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pinNoteButton"].waitForExistence(timeout: 5))
         capture("16-Largest-text-detail", app)
     }
 
@@ -127,6 +125,7 @@ final class LibrarySearchTests: XCTestCase {
     @MainActor
     private func search(_ app: XCUIApplication, for text: String) throws {
         let field = app.searchFields.firstMatch
+        if !field.exists { app.buttons["openLibrarySearch"].tap() }
         XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
         if let value = field.value as? String, !value.isEmpty, value != "Search notes" {
             let clear = field.buttons["Clear text"]

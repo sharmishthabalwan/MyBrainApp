@@ -1,6 +1,6 @@
 import Foundation
 
-struct Note: Identifiable, Equatable, Sendable {
+struct Note: Identifiable, Equatable, Codable, Sendable {
     let id: UUID
     var title: String
     var content: String
@@ -14,6 +14,17 @@ struct Note: Identifiable, Equatable, Sendable {
     let schemaVersion: Int64
     let capturePayloadDigest: String?
     var audio: AudioAsset? = nil
+    var isPinned: Bool = false
+
+    static func orderedForLibrary(_ notes: [Note], oldestFirst: Bool) -> [Note] {
+        notes.sorted { first, second in
+            if first.isPinned != second.isPinned { return first.isPinned }
+            if first.updatedAt != second.updatedAt {
+                return oldestFirst ? first.updatedAt < second.updatedAt : first.updatedAt > second.updatedAt
+            }
+            return first.id.uuidString < second.id.uuidString
+        }
+    }
 
     var hasTitle: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

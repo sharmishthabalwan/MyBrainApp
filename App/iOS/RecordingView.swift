@@ -14,7 +14,7 @@ struct RecordingView: View {
     init(store: LibraryStore, vault: AudioVault, recovery: AudioDraft? = nil) {
         startsOnOpen = recovery == nil
         self.store = store
-        _controller = StateObject(wrappedValue: RecordingController(vault: vault, recovery: recovery))
+        _controller = StateObject(wrappedValue: RecordingController(store: store, vault: vault, recovery: recovery))
     }
 
     var body: some View {
@@ -30,8 +30,10 @@ struct RecordingView: View {
                             .id("recordingFeedback").accessibilityIdentifier("recordingMessage")
                     }
                     switch controller.phase {
+                    case .saved:
+                        Text("Recording saved")
                     case .ready:
-                        Text("Record on this iPhone, then review and save your audio. Recordings stay local. Up to ten minutes per recording.")
+                        Text("Record on this iPhone, and your audio saves automatically when recording stops. Recordings stay local. Up to ten minutes per recording.")
                         Button("Record", systemImage: "mic.fill") { Task { await controller.start() } }
                             .buttonStyle(.borderedProminent).frame(minHeight: 44).accessibilityIdentifier("startRecordingButton")
                     case .requesting:
@@ -59,7 +61,7 @@ struct RecordingView: View {
                         Text("Audio only. Transcription isn’t available yet.").font(.footnote)
                         Button(controller.isBusy ? "Saving…" : "Save recording") {
                             titleFocused = false
-                            Task { if await controller.save(to: store) { dismiss() } }
+                            Task { _ = await controller.save(to: store) }
                         }
                         .buttonStyle(.borderedProminent).frame(minHeight: 44).disabled(controller.isBusy)
                         .accessibilityIdentifier("saveRecordingButton")
@@ -113,6 +115,9 @@ struct RecordingView: View {
                 Button("Keep recording", role: .cancel) { }
             } message: { Text("This removes only this unsaved recording. Saved recordings are kept.") }
             .interactiveDismissDisabled(controller.draft != nil || controller.isBusy)
+            .onChange(of: controller.phase) { _, phase in
+                if phase == .saved { dismiss() }
+            }
             .onChange(of: controller.title) { _, _ in Task { await controller.persistTitle() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { Task { await controller.stop(reason: "Recording stopped when you left the app. Review it before saving.") } }

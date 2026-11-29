@@ -7,13 +7,16 @@ actor AudioSessionControl {
     static let shared = AudioSessionControl()
     private var owner: UUID?
 
-    func activateRecording(owner: UUID) throws {
+    func activateRecording(owner: UUID) throws -> Double {
         self.owner = owner
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setPreferredSampleRate(48000)
             try session.setActive(true)
+            guard session.isInputAvailable, !session.currentRoute.inputs.isEmpty, session.sampleRate > 0 else {
+                throw AudioCaptureError.inputUnavailable
+            }
+            return session.sampleRate
         } catch { end(owner: owner); throw error }
     }
 

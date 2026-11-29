@@ -1,14 +1,16 @@
 import AVFoundation
 import SwiftUI
+import OSLog
 
 @MainActor
 final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDelegate {
-    enum Phase { case ready, requesting, recording, finalizing, review, saving, discarding, problem }
+    enum Phase { case saved, ready, requesting, recording, finalizing, review, saving, discarding, problem }
     @Published private(set) var phase: Phase
     @Published private(set) var draft: AudioDraft?
     @Published var title: String
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var message: String?
+    private let store: LibraryStore
     let vault: AudioVault
     private let sessionOwner = UUID()
     private var recorder: AVAudioRecorder?
@@ -23,7 +25,8 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         #endif
     }
 
-    init(vault: AudioVault, recovery: AudioDraft? = nil) {
+    init(store: LibraryStore, vault: AudioVault, recovery: AudioDraft? = nil) {
+        self.store = store
         self.vault = vault
         draft = recovery
         title = recovery?.title ?? ""
@@ -35,6 +38,8 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         guard phase == .ready else { return }
         phase = .requesting
         message = nil
+        var step = "request microphone access"
+        var ownsUnstartedFile = false
         do {
             #if DEBUG
             if AudioTestSupport.denied { throw AudioCaptureError.permissionDenied }
@@ -43,25 +48,40 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
                 guard await AVAudioApplication.requestRecordPermission() else { throw AudioCaptureError.permissionDenied }
             }
             // Permission dismissal may briefly leave the app inactive; never start in background.
-            for _ in 0..<20 {
-                if UIApplication.shared.applicationState != .inactive { break }
-                try await Task.sleep(for: .milliseconds(50))
+            step = "return to the foreground"
+            while UIApplication.shared.applicationState == .inactive {
+                try await Task.sleep(for: .milliseconds(100))
             }
             guard UIApplication.shared.applicationState == .active else { throw AudioCaptureError.recordingFailed }
+            var sampleRate = 48000.0
+            if !isFixture {
+                step = "activate microphone input"
+                sampleRate = try await AudioSessionControl.shared.activateRecording(owner: sessionOwner)
+            }
+            step = "create the local recording"
             let draft = try await vault.begin()
             self.draft = draft
             let url = try await vault.recordingURL(draft)
             guard UIApplication.shared.applicationState == .active else { throw AudioCaptureError.recordingFailed }
             if !isFixture {
-                try await AudioSessionControl.shared.activateRecording(owner: sessionOwner)
+                step = "prepare the audio encoder"
                 guard UIApplication.shared.applicationState == .active else { throw AudioCaptureError.recordingFailed }
                 guard !FileManager.default.fileExists(atPath: url.path) else { throw AudioCaptureError.changedFile }
+                ownsUnstartedFile = true
                 let recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000])
+                    AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000])
                 self.recorder = recorder
                 recorder.delegate = self
-                guard recorder.prepareToRecord() else { throw AudioCaptureError.recordingFailed }
+                guard recorder.prepareToRecord() else {
+                    #if targetEnvironment(simulator)
+                    throw AudioCaptureError.simulatorInputPreparation
+                    #else
+                    throw AudioCaptureError.recordingFailed
+                    #endif
+                }
+                step = "protect the recording file"
                 try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
+                step = "start microphone capture"
                 guard recorder.record(forDuration: 600) else { throw AudioCaptureError.recordingFailed }
             }
             startedAt = .now
@@ -72,8 +92,22 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         } catch {
             recorder?.stop(); recorder = nil
             if !isFixture { await AudioSessionControl.shared.end(owner: sessionOwner) }
+            // No successful record call occurred. Only discard this attempt's own
+            // staging files, never a recovered draft or a previously recorded clip.
+            if ownsUnstartedFile, let draft {
+                do {
+                    try await store.discardRecording(draft)
+                    self.draft = nil
+                } catch { /* Preserve the journal for recovery if cleanup fails. */ }
+            }
             phase = draft == nil ? .ready : .problem
-            message = (error as? AudioCaptureError)?.errorDescription ?? AudioCaptureError.recordingFailed.localizedDescription
+            let cause = error as NSError
+            Logger(subsystem: "local.mybrainapp.preview", category: "Recording").error("Startup failed at \(step, privacy: .public): \(cause.domain, privacy: .public) \(cause.code)")
+            if let known = error as? AudioCaptureError, known != .recordingFailed {
+                message = known.errorDescription
+            } else {
+                message = "Couldn’t " + step + ". " + cause.localizedDescription
+            }
         }
     }
 
@@ -84,7 +118,12 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     }
 
     func stop(reason: String? = nil) async {
-        guard phase == .recording, let draft else { return }
+        guard await finalize(reason: reason) else { return }
+        _ = await save(to: store)
+    }
+
+    private func finalize(reason: String? = nil) async -> Bool {
+        guard phase == .recording, let draft else { return false }
         phase = .finalizing
         timer?.invalidate(); timer = nil
         recorder?.delegate = nil
@@ -97,9 +136,11 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             self.draft = try await vault.finish(draft)
             phase = .review
             message = reason
+            return true
         } catch {
             phase = .problem
             message = AudioCaptureError.invalidRecording.localizedDescription
+            return false
         }
     }
 
@@ -116,7 +157,7 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         do {
             try await store.saveRecording(draft, title: title)
             self.draft = nil
-            phase = .ready
+            phase = .saved
             return true
         } catch {
             phase = .review
@@ -126,7 +167,7 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     }
 
     func discard(from store: LibraryStore) async -> Bool {
-        if phase == .recording { await stop() }
+        if phase == .recording { _ = await finalize() }
         guard !isBusy else { return false }
         guard let draft else { return true }
         let previous = phase

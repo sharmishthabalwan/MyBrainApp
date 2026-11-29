@@ -51,3 +51,9 @@ The prior Safari automated keyboard-focus issue remains open; this milestone did
 5. Search a supplied title. On a separate new recording, try Discard/Keep recording, then confirmed Discard; it should not create a note. Denying microphone access should show an explanation without claiming recording began.
 
 No need to run this now: the owner deferred manual testing. Stop for review before Stage 6B or another feature. No commit, push, Apple account, paid service, package/model installation or transcription-comparison work was performed.
+
+## Bottom capture bar and automatic saving · 3 November 2026
+
+The Library now has a centered bottom capture bar. Tap **Jot something down…** to type or the 56-point microphone orb to start a voice note. Tap **Stop recording** to save and return to Library. This supersedes the manual Save step in the earlier walkthrough. If the local save fails, the recorder retains the audio for retry or recovery after relaunch. Explicit discard still requires confirmation.
+
+On a separate iPhone 18 Pro Max Simulator, capture during active search passed. Three focused recording UI checks passed with generated audio, covering automatic save and playback after relaunch, failed save and recovery into exactly one searchable note, and injected permission denial and explicit discard. Actual microphone input and device interruption behavior remain unverified.

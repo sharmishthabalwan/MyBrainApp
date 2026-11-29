@@ -1,12 +1,37 @@
+import AVFoundation
 import SwiftUI
 
 struct LibraryView: View {
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @StateObject private var store = LibraryStore()
+    @ObservedObject var store: LibraryStore
     @State private var showingEditor = false
     @State private var query = ""
     @State private var recordingRoute: RecordingRoute?
+
+    @State private var showingSearch = false
+    @State private var showingFilters = false
+    @State private var showingBackups = false
+    @State private var typeFilter = HomeNoteType.all
+    @AppStorage private var oldestFirst: Bool
+
+    init(store: LibraryStore) {
+        self.store = store
+        _oldestFirst = AppStorage(wrappedValue: false, "homeOldestEditedFirst.v1." + store.preferenceScope)
+    }
+    @State private var selectedAreas: Set<String> = []
+
+    private var areas: [AreaPreference] { store.areaCatalog.areas }
+    private var activeAreaIDs: Set<String> { selectedAreas.intersection(areas.map(\.id)) }
+    private var filterCount: Int { (typeFilter == .all ? 0 : 1) + activeAreaIDs.count }
+
+    private func visibleNotes(_ source: [Note]) -> [Note] {
+        let areaIDs = activeAreaIDs
+        let filtered = source.filter { note in
+            (typeFilter == .all || typeFilter.matches(note)) &&
+                (areaIDs.isEmpty || !areaIDs.isDisjoint(with: store.areaCatalog.memberships[note.id, default: []]))
+        }
+        return Note.orderedForLibrary(filtered, oldestFirst: oldestFirst)
+    }
 
     private var hasQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var searchIsCurrent: Bool {
@@ -71,8 +96,46 @@ struct LibraryView: View {
                     noteList(store.notes, searching: false)
                 }
             }
-            .modifier(LibrarySearchField(query: $query))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if store.isReady { filterControls }
+            }
+            .background { Image("BrowsingBackground").resizable().scaledToFill().ignoresSafeArea() }
+            .modifier(LibrarySearchField(query: $query, showingSearch: $showingSearch))
             .navigationTitle("Library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Image("home-ellipse").accessibilityHidden(true)
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text("All").font(.title3.bold())
+                        Text("\(store.notes.count) \(store.notes.count == 1 ? "note" : "notes")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingBackups = true } label: {
+                        Image(systemName: "externaldrive").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Backups")
+                    .accessibilityIdentifier("openBackups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingSearch.toggle(); if !showingSearch { query = "" } } label: {
+                        Image("home-search").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Search notes")
+                    .accessibilityIdentifier("openLibrarySearch")
+                }
+            }
+            .sheet(isPresented: $showingFilters) { filterSheet }
+            .sheet(isPresented: $showingBackups) { BackupView(store: store) }
+            .onChange(of: areas.map(\.id)) { _, ids in
+                selectedAreas.formIntersection(ids)
+            }
             .navigationDestination(for: UUID.self) { id in
                 NoteDetailView(store: store, noteID: id)
             }
@@ -119,7 +182,6 @@ struct LibraryView: View {
                 }.background(.regularMaterial)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { captureBar }
-            .task { await store.load() }
             .task(id: SearchRequest(query: query, revision: store.notesRevision)) {
                 if hasQuery {
                     // Coalesce typing without blocking input or saving; cancelled queries never publish.
@@ -128,9 +190,6 @@ struct LibraryView: View {
                 }
                 await store.search(query)
             }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await store.importShares() } }
-            }
         }
     }
 
@@ -138,6 +197,7 @@ struct LibraryView: View {
         HStack(spacing: 4) {
             Button { showingEditor = true } label: {
                 Text("Jot something down…")
+                    .foregroundStyle(.secondary)
                     .padding(.leading, 16)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     .contentShape(Rectangle())
@@ -147,11 +207,10 @@ struct LibraryView: View {
             .accessibilityIdentifier(hasQuery ? "searchNewNoteButton" : "newNoteButton")
 
             Button { recordingRoute = RecordingRoute(draft: nil) } label: {
-                Image(systemName: "mic.fill")
-                    .font(.title2)
+                Image("home-mic")
                     .foregroundStyle(Color(white: 0.11))
                     .frame(width: 56, height: 56)
-                    .background { Image("mic-orb").resizable().clipShape(Circle()) }
+                    .background { Image("CaptureOrb").resizable().clipShape(Circle()) }
                     .shadow(color: .purple.opacity(0.18), radius: 8, y: 3)
             }
             .accessibilityLabel("Record voice note")
@@ -166,46 +225,256 @@ struct LibraryView: View {
         .padding(.vertical, 6)
     }
 
-    private func noteList(_ notes: [Note], searching: Bool) -> some View {
-        List {
-            Section {
-                ForEach(notes) { note in
-                    NavigationLink(value: note.id) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if note.hasTitle {
-                                Text(note.title)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text(note.previewText)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                            } else {
-                                Text(note.previewText)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 4)
-                            }
-                            Text(note.createdAt, format: .dateTime.month(.abbreviated).day())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 10)
-                    }
-                    .accessibilityLabel(note.accessibilitySummary)
-                    .accessibilityValue(note.createdAt.formatted(date: .abbreviated, time: .omitted))
-                    .accessibilityHint("Opens this note")
-                    .accessibilityIdentifier("noteRow-\(note.id.uuidString)")
+    private var filterControls: some View {
+        HStack {
+            Button { showingFilters = true } label: {
+                HStack(spacing: 6) {
+                    Image("home-sliders")
+                    Text(filterCount == 0 ? "Filter" : "Filter · \(filterCount)")
+                }.modifier(HomeChipStyle(selected: filterCount > 0))
+            }
+            .accessibilityIdentifier("homeFilter")
+            Spacer()
+            Button { showingFilters = true } label: {
+                HStack(spacing: 6) {
+                    Image("home-sort")
+                    Text(oldestFirst ? "Oldest first" : "Latest first")
+                    Image("home-chevron")
+                }.modifier(HomeChipStyle(selected: false))
+            }
+            .accessibilityLabel(oldestFirst ? "Oldest first" : "Latest first")
+            .accessibilityIdentifier("homeSort")
+        }
+        .font(.subheadline)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+    }
+
+    private var filterSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Filter & sort").font(.headline)
+                    Spacer()
+                    Button("Reset") { typeFilter = .all; selectedAreas = []; oldestFirst = false }
                 }
-            } header: {
-                Text(searching ? "\(notes.count) \(notes.count == 1 ? "note" : "notes") found" : "A little space for your thoughts")
-                    .textCase(nil)
-                    .accessibilityIdentifier(searching ? "searchResultCount" : "libraryHeading")
-            } footer: {
-                Label("Saved on this iPhone", systemImage: "checkmark.circle")
+                Text("Type").font(.caption.bold()).textCase(.uppercase)
+                LazyVGrid(columns: [.init(.adaptive(minimum: 97))], alignment: .leading, spacing: 4) {
+                    ForEach(HomeNoteType.allCases, id: \.self) { type in
+                        Button { typeFilter = type } label: {
+                            Text(type.rawValue).modifier(HomeChipStyle(selected: typeFilter == type))
+                        }
+                    }
+                }
+                Text("Area · pick one or more").font(.caption.bold())
+                LazyVGrid(columns: [.init(.adaptive(minimum: 97))], alignment: .leading, spacing: 4) {
+                    Button { selectedAreas = [] } label: {
+                        Text("Any").modifier(HomeChipStyle(selected: activeAreaIDs.isEmpty))
+                    }
+                    ForEach(areas, id: \.id) { area in
+                        Button {
+                            if selectedAreas.contains(area.id) { selectedAreas.remove(area.id) }
+                            else { selectedAreas.insert(area.id) }
+                        } label: {
+                            Text(area.name).modifier(HomeChipStyle(selected: selectedAreas.contains(area.id)))
+                        }
+                    }
+                }
+                Text("Sort").font(.caption.bold()).textCase(.uppercase)
+                ForEach([false, true], id: \.self) { oldest in
+                    Button { oldestFirst = oldest } label: {
+                        HStack {
+                            Text(oldest ? "Oldest first" : "Latest first")
+                            Spacer()
+                            Image(systemName: oldestFirst == oldest ? "checkmark.circle.fill" : "circle")
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+            }
+            .padding(20)
+            .buttonStyle(.plain)
+        }
+        .safeAreaInset(edge: .bottom) {
+            let count = visibleNotes(hasQuery ? store.searchResults : store.notes).count
+            Button { showingFilters = false } label: {
+                Text("Show \(count) \(count == 1 ? "note" : "notes")").bold()
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 0.87, green: 0.12, blue: 0.31))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(.regularMaterial)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func noteList(_ source: [Note], searching: Bool) -> some View {
+        let notes = visibleNotes(source)
+        return ScrollView {
+            if searching {
+                Text("\(notes.count) \(notes.count == 1 ? "note" : "notes") found")
+                    .font(.caption).accessibilityIdentifier("searchResultCount")
+            }
+            if notes.isEmpty {
+                ContentUnavailableView {
+                    Label("No notes match these filters", systemImage: "line.3.horizontal.decrease")
+                } actions: {
+                    Button("Clear filters") { selectedAreas = []; typeFilter = .all }
+                }
+            } else {
+                VStack(spacing: 18) {
+                    let pinned = notes.filter(\.isPinned)
+                    let others = notes.filter { !$0.isPinned }
+                    if !pinned.isEmpty {
+                        HomeNoteGrid(notes: pinned, vault: store.audioVault, areas: store.areaCatalog)
+                    }
+                    if !others.isEmpty {
+                        HomeNoteGrid(notes: others, vault: store.audioVault, areas: store.areaCatalog)
+                    }
+                }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
             }
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+}
+
+private struct HomeChipStyle: ViewModifier {
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .font(.subheadline)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(selected ? Color(white: 0.11) : Color.primary.opacity(0.07), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+private enum HomeNoteType: String, CaseIterable {
+    case all = "All", text = "Text", voice = "Voice", image = "Image", link = "Link", containsLink = "Contains a link"
+
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    func matches(_ note: Note) -> Bool {
+        switch self {
+        case .all: return true
+        case .text: return note.audio == nil && !Self.link.matches(note)
+        case .voice: return note.audio != nil
+        case .image: return false // The current store has no image capture type.
+        case .link:
+            if !note.sourceURLs.isEmpty { return true }
+            let value = note.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: value), url.host != nil, !value.contains(where: \.isWhitespace) else { return false }
+            return ["https", "http"].contains(url.scheme?.lowercased() ?? "")
+        case .containsLink:
+            let range = NSRange(note.content.startIndex..., in: note.content)
+            return Self.detector?.matches(in: note.content, range: range).contains {
+                ["https", "http"].contains($0.url?.scheme?.lowercased() ?? "")
+            } == true
+        }
+    }
+}
+
+/// Two independent columns let short cards advance without leaving empty grid cells.
+struct HomeNoteGrid: View {
+    let notes: [Note]
+    let vault: AudioVault?
+    let areas: AreaCatalog
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var player = AudioPlaybackModel()
+    @State private var playingID: UUID?
+
+    private var columnCount: Int { typeSize.isAccessibilitySize ? 1 : 2 }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(0..<columnCount, id: \.self) { column in
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(stride(from: column, to: notes.count, by: columnCount)), id: \.self) { index in
+                        card(notes[index])
+                    }
+                }.frame(maxWidth: .infinity)
+            }
+        }
+        .onDisappear { player.stop() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { player.stop() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in player.stop() }
+    }
+
+    private func card(_ note: Note) -> some View {
+        let ids = areas.memberships[note.id, default: []]
+        let names = areas.areas.filter { ids.contains($0.id) }.map(\.name)
+        let areaLabel = names.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            if let audio = note.audio, let vault {
+                Button {
+                    if playingID != note.id { player.stop() }
+                    playingID = note.id
+                    Task { await player.toggle { try await vault.verifiedURL(audio) } }
+                } label: {
+                    HStack(spacing: 9) {
+                        Group {
+                            if player.isPlaying && playingID == note.id {
+                                Image(systemName: "pause.fill").foregroundStyle(.white)
+                            } else {
+                                Image("home-play")
+                            }
+                        }
+                        .frame(width: 32, height: 32)
+                        .background(Color(red: 0.95, green: 0.24, blue: 0.40), in: Circle())
+                        Image(systemName: "waveform").font(.title2).foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .disabled(player.isLoading)
+                .accessibilityLabel(player.isPlaying && playingID == note.id ? "Pause recording" : "Play recording")
+                if let error = player.error, playingID == note.id {
+                    Text(error).font(.caption)
+                }
+            }
+            NavigationLink(value: note.id) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let audio = note.audio { Text(audio.durationLabel + " · Voice note").font(.caption).foregroundStyle(.secondary) }
+                    if note.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .accessibilityLabel("Pinned")
+                            .accessibilityIdentifier("pinnedNote-" + note.id.uuidString)
+                    }
+                    if note.hasTitle { Text(note.title).font(.subheadline.bold()) }
+                    if note.audio == nil || !note.content.isEmpty {
+                        Text(note.previewText)
+                            .font(.subheadline)
+                            .lineSpacing(2)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 6)
+                    }
+                    if !ids.isEmpty {
+                        AreaPills(areas: areas.areas.filter { ids.contains($0.id) })
+                    }
+                    Text(note.updatedAt.formatted(.relative(presentation: .named)))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(note.accessibilitySummary)
+            .accessibilityValue([note.isPinned ? "Pinned" : "", areaLabel, note.updatedAt.formatted(date: .abbreviated, time: .omitted)].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityHint("Opens this note")
+            .accessibilityIdentifier("noteRow-\(note.id.uuidString)")
+        }
+        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground).opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -219,63 +488,9 @@ private struct SearchRequest: Hashable {
     let revision: Int
 }
 
-struct NoteDetailView: View {
-    @ObservedObject var store: LibraryStore
-    let noteID: UUID
-    @State private var showingEditor = false
-
-    var body: some View {
-        Group {
-            if let note = store.notes.first(where: { $0.id == noteID }) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if note.hasTitle {
-                            Text(note.title)
-                                .font(.largeTitle.bold())
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        Text(note.createdAt, format: .dateTime.day().month(.wide).year().hour().minute())
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if let asset = note.audio, let vault = store.audioVault {
-                            Label("Original audio · " + asset.durationLabel, systemImage: "waveform")
-                            AudioPlaybackView(duration: asset.duration) { try await vault.verifiedURL(asset) }
-                            if note.content.isEmpty { Text("Audio only. Transcription isn’t available yet.").font(.footnote) }
-                        }
-                        if !note.content.isEmpty {
-                            NoteTextView(text: note.content)
-                                .font(.body)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("noteContent")
-                        }
-                        Divider()
-                        Label("Saved on this iPhone", systemImage: "checkmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Edit") { showingEditor = true }
-                            .accessibilityIdentifier("editNoteButton")
-                    }
-                }
-                .sheet(isPresented: $showingEditor) {
-                    NoteEditorView(note: note, onSave: store.save)
-                }
-            } else {
-                ContentUnavailableView("Note unavailable", systemImage: "note.text")
-            }
-        }
-        .navigationTitle("Note")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 #Preview {
-    LibraryView()
+    @Previewable @StateObject var store = LibraryStore()
+    LibraryView(store: store).task { await store.load() }
 }
 
 /// The system search bar clips text at the largest sizes on the tested OS.
@@ -284,29 +499,27 @@ private struct LibrarySearchField: ViewModifier {
     @Environment(\.dynamicTypeSize) private var size
     @Binding var query: String
 
+    @Binding var showingSearch: Bool
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        if size.isAccessibilitySize {
+        if !showingSearch {
+            content
+        } else if size.isAccessibilitySize {
             content.safeAreaInset(edge: .top) {
                 HStack {
-                    TextField("Search", text: $query)
+                    TextField("Search notes", text: $query)
                         .accessibilityLabel("Search notes")
                         .accessibilityIdentifier("accessibleSearchField")
                         .submitLabel(.search)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    if !query.isEmpty {
-                        Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityLabel("Clear search")
-                    }
-                }
-                .padding()
-                .background(.background)
+                    Button("Done") { query = ""; showingSearch = false }
+                }.padding().background(.regularMaterial)
             }
         } else {
-            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes")
+            content.searchable(text: $query, isPresented: $showingSearch,
+                               placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes")
         }
     }
 }
