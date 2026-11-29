@@ -1,0 +1,68 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0" lastSavedToolsVersion="27200" systemVersion="26" minimumToolsVersion="Automatic" sourceLanguage="Swift" userDefinedModelVersionIdentifier="5">
+  <entity name="StoredNote" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO" />
+    <attribute name="title" optional="YES" attributeType="String" />
+    <attribute name="content" optional="YES" attributeType="String" />
+    <attribute name="capturedText" optional="YES" attributeType="String" />
+    <attribute name="sourceURLsJSON" optional="YES" attributeType="String" defaultValueString="[]" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="captureMethod" optional="YES" attributeType="String" defaultValueString="text" />
+    <attribute name="sourcePlatform" optional="YES" attributeType="String" defaultValueString="iOS" />
+    <attribute name="revision" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
+    <attribute name="schemaVersion" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
+    <attribute name="capturePayloadDigest" optional="YES" attributeType="String" />
+    <relationship name="audio" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="AudioAsset" inverseName="note" inverseEntity="AudioAsset" />
+    <relationship name="transcripts" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Transcript" inverseName="note" inverseEntity="Transcript" />
+    <relationship name="areaMemberships" optional="YES" destinationEntity="AreaMembership" inverseName="note" inverseEntity="AreaMembership" deletionRule="Cascade" toMany="YES" />
+  </entity>
+  <entity name="AudioAsset" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" />
+    <attribute name="noteID" optional="YES" attributeType="UUID" />
+    <attribute name="relativePath" optional="YES" attributeType="String" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" />
+    <attribute name="duration" optional="YES" attributeType="Double" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="codec" optional="YES" attributeType="String" />
+    <attribute name="sampleRate" optional="YES" attributeType="Double" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="channels" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="byteCount" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="checksum" optional="YES" attributeType="String" />
+    <relationship name="note" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="StoredNote" inverseName="audio" inverseEntity="StoredNote" />
+    <relationship name="transcripts" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Transcript" inverseName="audio" inverseEntity="Transcript" />
+  </entity>
+  <entity name="Transcript" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" />
+    <attribute name="noteID" optional="YES" attributeType="UUID" />
+    <attribute name="audioAssetID" optional="YES" attributeType="UUID" />
+    <attribute name="attemptID" optional="YES" attributeType="UUID" />
+    <attribute name="sourceChecksum" optional="YES" attributeType="String" />
+    <attribute name="locale" optional="YES" attributeType="String" />
+    <attribute name="engine" optional="YES" attributeType="String" />
+    <attribute name="runtimeVersion" optional="YES" attributeType="String" />
+    <attribute name="status" optional="YES" attributeType="String" defaultValueString="pending" />
+    <attribute name="text" optional="YES" attributeType="String" defaultValueString="" />
+    <attribute name="failure" optional="YES" attributeType="String" />
+    <attribute name="onDevice" optional="YES" attributeType="Boolean" defaultValueString="YES" usesScalarValueType="YES" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" />
+    <attribute name="updatedAt" optional="YES" attributeType="Date" />
+    <attribute name="completedAt" optional="YES" attributeType="Date" />
+    <relationship name="note" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="StoredNote" inverseName="transcripts" inverseEntity="StoredNote" />
+    <relationship name="audio" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="AudioAsset" inverseName="transcripts" inverseEntity="AudioAsset" />
+  </entity>
+  <entity name="LocalArea" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" attributeType="String" optional="YES" />
+    <attribute name="name" attributeType="String" optional="YES" />
+    <attribute name="swatch" attributeType="String" optional="YES" />
+    <attribute name="position" attributeType="Integer 64" optional="YES" defaultValueString="0" />
+    <relationship name="memberships" optional="YES" destinationEntity="AreaMembership" inverseName="area" inverseEntity="AreaMembership" deletionRule="Cascade" toMany="YES" />
+  </entity>
+  <entity name="AreaMembership" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="origin" attributeType="String" optional="YES" defaultValueString="manual" />
+    <relationship name="area" optional="YES" destinationEntity="LocalArea" inverseName="memberships" inverseEntity="LocalArea" deletionRule="Nullify" maxCount="1" />
+    <relationship name="note" optional="YES" destinationEntity="StoredNote" inverseName="areaMemberships" inverseEntity="StoredNote" deletionRule="Nullify" maxCount="1" />
+  </entity>
+  <entity name="AreaImportMarker" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="key" attributeType="String" optional="YES" />
+  </entity>
+</model>
