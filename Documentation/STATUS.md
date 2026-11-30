@@ -67,6 +67,16 @@ Owner feedback from this run: recording should start in place rather than on a s
 | --- | --- | --- |
 | `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | In review after the Architect review; see above |
 | `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted, Move, Star (data-model version 7) | Separate session |
+| `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
+
+## Apple Watch app (first build, branch `milestone/watch-recorder`)
+
+- **What it does:** one screen with a large Record button; while recording, elapsed time, Pause/Resume, Save (primary) and a confirmed Discard. Saved recordings stay on the Watch in a "Waiting for phone" list (time and duration). No playback, no deletion of saved recordings, no network code. Nothing is sent to the iPhone yet.
+- **Targets:** `JotWatch` (watchOS 11.0 minimum, the newest watchOS an iOS 18 iPhone can pair with), `JotWatchTests`, `JotWatchUITests`, scheme `JotWatch`. Bundle ID `local.mybrainapp.preview.watchkitapp`. It is a watch-only app for now and is not embedded in the iPhone app; the iPhone targets are unchanged.
+- **Storage:** 16 kHz mono PCM in CAF files under the Watch app's Application Support, each with a stable ID, start and save times, duration, byte count and SHA-256. A recording cut off by an app exit is repaired and kept as a saved recording at next launch; recovery never touches the recording in progress, carries on past a draft it cannot finish, and rebuilds a damaged manifest from the audio. If the system ends the recorder, the screen shows "Stopped", Resume is withdrawn and Save keeps the audio. About 1.9 MB per minute.
+- **Shared code for the transfer step:** `App/WatchCapture` (store, CAF repair, recorder, and `WatchHandoffRecord`, the record the iPhone will receive). The phone side will need to accept or convert CAF audio; the phone's own recordings are AAC.
+- **Evidence:** Watch Simulator only. 24 unit tests (store, checksum, recovery of damaged and cut-off files, recovery during a live recording) and 4 UI journeys (record, pause, resume, save, relaunch; recovery after app exit; recorder stopped by the system; confirmed discard) with generated audio.
+- **Untested until run on the owner's Watch:** the microphone and its permission prompt, recording with the wrist down or the screen off (uses the `audio` background mode; Apple documents this mode for playback, and an Apple engineer states recording continues in the background if started in the foreground), use without the phone, and whether a free Personal Team can install it. Owner script: `Documentation/WATCH_DEVICE_TEST.md`.
 
 ## Built but not connected
 
@@ -82,7 +92,7 @@ The three `codex/*` branches were built against an older baseline. Integrate the
 
 ## Not started
 
-Apple Watch app, Android app, video notes, several recordings per note (parked), AI reflection.
+Watch-to-iPhone transfer, Android app, video notes, several recordings per note (parked), AI reflection.
 
 ## Open gates
 
@@ -91,6 +101,7 @@ Apple Watch app, Android app, video notes, several recordings per note (parked),
 - **CarPlay permission:** must be requested from Apple after enrolment; approval is not guaranteed. Rules researched 30 November in `Documentation/CARPLAY_SIRI_RULES.md`: the only route to recording on the car screen is the voice-based conversational category, and a record-only app's fit is uncertain. Siri-in-car and background recording start are unproven. Request draft and enrolment checklist are in that file.
 - **Obsidian:** whether the iPhone app can reliably read and write the Obsidian iCloud folder is unproven. The folder check screen exists to answer this; the owner's phone run is the evidence.
 - **Android Auto:** whether a note-capture app qualifies is unverified.
+- **Apple Watch:** microphone, wrist-down recording, use without the phone and Personal Team install are unproven until the owner runs `Documentation/WATCH_DEVICE_TEST.md`.
 
 ## Planned order
 
@@ -98,7 +109,7 @@ Apple Watch app, Android app, video notes, several recordings per note (parked),
 2. Integrate the new recording controls and the Control Centre entry. Recording controls are in flight; then the lock screen and Dynamic Island recording widget.
 3. Thin on-device Obsidian folder test, then a text-only two-way pilot, then media.
 4. Photo notes. Several recordings per note is parked for a later, separate migration.
-5. Apple Watch app.
+5. Apple Watch app. First build (record and keep on the Watch) is on `milestone/watch-recorder`; next is transfer to the iPhone, then Pin and Area after saving.
 6. CarPlay, once Apple grants the permission.
 7. App Store release.
 8. Android, after the iPhone version is released (owner decision, 29 November).
