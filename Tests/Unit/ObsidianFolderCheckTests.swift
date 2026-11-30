@@ -136,6 +136,34 @@ final class ObsidianFolderCheckTests: XCTestCase {
         XCTAssertEqual(second.recent(1).first?.path, "Notes/Note 1.md")
     }
 
+    func testUndownloadedFileWithTestNameIsTreatedAsForeign() throws {
+        // The owner's own Jot-access-check.md, evicted from this iPhone: only the iCloud placeholder exists.
+        try write("." + FolderProbe.testFileName + ".icloud", "placeholder")
+        let before = try snapshot()
+        let result = FolderProbe.writeAndReadBack(root)
+        XCTAssertFalse(result.wrote)
+        XCTAssertEqual(result.error, FolderCheckFailure.testFileNotDownloaded.code)
+        XCTAssertThrowsError(try FolderProbe.removeTestFile(root)) { error in
+            XCTAssertEqual(error as? FolderCheckFailure, .testFileNotDownloaded)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(FolderProbe.testFileName).path))
+        XCTAssertEqual(try snapshot(), before, "nothing written, nothing removed")
+    }
+
+    func testPlaceholderNotesAreReportedAsNotCompared() throws {
+        try sampleVault()
+        let first = try FolderProbe.list(root)
+        // Mac edit while this note was evicted: it becomes downloaded with a new time.
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Notes/.Cloud only.md.icloud"))
+        try write("Notes/Cloud only.md", "Edited on the Mac\n", modified: Date(timeIntervalSince1970: 1_900_000_000))
+        let second = try FolderProbe.list(root)
+        let changes = FolderChanges(previous: first, current: second)
+        XCTAssertEqual(changes.modified, 0)
+        XCTAssertEqual(changes.notCompared, 1)
+        XCTAssertEqual(changes.text, "0 modified, 0 added, 0 removed; 1 not compared (not downloaded from iCloud)")
+        XCTAssertEqual(FolderChanges(previous: second, current: second).text, "0 modified, 0 added, 0 removed")
+    }
+
     // MARK: Summary
 
     func testSummaryHasCountsAndPassFailLinesButNoFileNames() throws {
@@ -149,7 +177,7 @@ final class ObsidianFolderCheckTests: XCTestCase {
         let text = FolderCheckSummary.text(report: report, launch: .restored(stale: true, refreshed: true, scopeGranted: true),
                                            launchAt: Date(timeIntervalSince1970: 1_799_999_000),
                                            appVersion: "1.0 (1)", system: "iOS 27.2", timeZone: TimeZone(identifier: "UTC")!)
-        XCTAssertTrue(text.contains("Access when Jot opened: PASS (bookmark restored, was stale and was refreshed) at 2027-01-15T07:43:20Z"), text)
+        XCTAssertTrue(text.contains("First access since Jot opened: PASS (bookmark restored, was stale and was refreshed) at 2027-01-15T07:43:20Z"), text)
         XCTAssertTrue(text.contains("Access now: PASS (bookmark restored)"), text)
         XCTAssertTrue(text.contains("Markdown files: 9"), text)
         XCTAssertTrue(text.contains("Not yet downloaded from iCloud: 1"), text)
@@ -163,14 +191,18 @@ final class ObsidianFolderCheckTests: XCTestCase {
 
     func testSummaryReportsFailuresAndNotRun() {
         let notRun = FolderCheckSummary.text(report: nil, launch: .notChosen, launchAt: nil, appVersion: "1", system: "iOS")
-        XCTAssertTrue(notRun.contains("Access when Jot opened: no folder saved"))
+        XCTAssertTrue(notRun.contains("First access since Jot opened: no folder saved"))
         XCTAssertTrue(notRun.contains("Folder check: not run yet"))
         let failed = FolderCheckReport(checkedAt: Date(), folderChosen: true, access: .accessFailed(code: "NSCocoaErrorDomain 257"),
                                        listError: nil, testFile: TestFileResult(wrote: false, error: "NSCocoaErrorDomain 513"))
         let text = FolderCheckSummary.text(report: failed, launch: .resolveFailed(code: "NSCocoaErrorDomain 259"), launchAt: nil, appVersion: "1", system: "iOS")
-        XCTAssertTrue(text.contains("Access when Jot opened: FAIL (bookmark could not be resolved: NSCocoaErrorDomain 259)"), text)
+        XCTAssertTrue(text.contains("First access since Jot opened: FAIL (bookmark could not be resolved: NSCocoaErrorDomain 259)"), text)
         XCTAssertTrue(text.contains("Access now: FAIL (folder could not be opened: NSCocoaErrorDomain 257)"), text)
         XCTAssertTrue(text.contains("Write Jot-access-check.md: FAIL (NSCocoaErrorDomain 513)"), text)
         XCTAssertFalse(text.contains("Read back"))
+        let listOnly = FolderCheckReport(checkedAt: Date(), folderChosen: true, access: .restored(stale: false, refreshed: false, scopeGranted: true),
+                                         listing: FolderListing())
+        XCTAssertTrue(FolderCheckSummary.text(report: listOnly, launch: nil, launchAt: nil, appVersion: "1", system: "iOS")
+            .contains("Write test: not run (tap Write test file)"))
     }
 }

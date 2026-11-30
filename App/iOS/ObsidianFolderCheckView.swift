@@ -12,10 +12,12 @@ final class ObsidianFolderCheckModel: ObservableObject {
     @Published var copied = false
     let launch = ObsidianFolderLaunchCheck.shared
     let pickerStart: URL?
+    let scope: String
     private let store: FolderBookmarkStore
     private var previous: FolderListing?
 
     init(scope: String, defaults: UserDefaults = .standard, pickerStart: URL? = nil) {
+        self.scope = scope
         store = FolderBookmarkStore(scope: scope, defaults: defaults)
         folderChosen = store.hasBookmark
         self.pickerStart = pickerStart ?? Self.uiTestFixture(scope: scope)
@@ -48,12 +50,15 @@ final class ObsidianFolderCheckModel: ObservableObject {
         await check()
     }
 
-    func check() async {
+    /// Lists the folder (metadata only). Writes the test file only when `write` is true,
+    /// which happens only from the "Write test file" button.
+    func check(write: Bool = false) async {
         guard !busy else { return }
         busy = true; copied = false
         defer { busy = false }
         let store = store
         let previous = previous
+        let lastWrite = report?.testFile
         let next = await Task.detached(priority: .userInitiated) { () -> FolderCheckReport in
             let (access, url) = FolderAccessCheck.run(store)
             var report = FolderCheckReport(checkedAt: Date(), folderChosen: store.hasBookmark, access: access)
@@ -64,7 +69,7 @@ final class ObsidianFolderCheckModel: ObservableObject {
                     report.listing = listing
                     if let previous { report.changes = FolderChanges(previous: previous, current: listing) }
                 } catch { report.listError = folderCheckCode(error) }
-                report.testFile = FolderProbe.writeAndReadBack(url)
+                report.testFile = write ? FolderProbe.writeAndReadBack(url) : lastWrite
             }
             return report
         }.value
@@ -137,25 +142,32 @@ struct ObsidianFolderCheckView: View {
                 Text("Jot only lists files and writes one test file, \(FolderProbe.testFileName). It never changes or deletes any other file.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("When Jot opened") {
+            Section {
                 Text(FolderCheckSummary.describe(launch.outcome))
                     .accessibilityIdentifier("folderCheckLaunchStatus")
                 if let at = launch.checkedAt {
                     Text(at, format: .dateTime.day().month().hour().minute().second())
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+            } header: { Text("First access since Jot opened") } footer: {
+                Text("Jot opens the saved folder only when you open this screen, never at launch.")
             }
-            Section("Folder") {
+            Section {
                 Button(model.folderChosen ? "Choose a different folder" : "Choose folder", systemImage: "folder") { picking = true }
                     .disabled(model.busy)
                     .accessibilityIdentifier("folderCheckChoose")
                 Button("Check again", systemImage: "arrow.clockwise") { Task { await model.check() } }
                     .disabled(model.busy || !model.folderChosen)
                     .accessibilityIdentifier("folderCheckAgain")
+                Button("Write test file", systemImage: "square.and.pencil") { Task { await model.check(write: true) } }
+                    .disabled(model.busy || !model.folderChosen)
+                    .accessibilityIdentifier("folderCheckWriteTest")
                 Button("Remove test file", systemImage: "trash", role: .destructive) { Task { await model.removeTestFile() } }
                     .disabled(model.busy || !model.folderChosen)
                     .accessibilityIdentifier("folderCheckRemoveTestFile")
                 if model.busy { ProgressView("Checking…") }
+            } header: { Text("Folder") } footer: {
+                Text("Opening this screen and Check again only read file details. Only Write test file writes, and only \(FolderProbe.testFileName).")
             }
             if let report = model.report {
                 Section("Result") {
@@ -167,7 +179,7 @@ struct ObsidianFolderCheckView: View {
                         row("List files", "FAIL (\(error))", id: "folderCheckListError")
                     }
                     if let changes = report.changes {
-                        row("Since previous check", "\(changes.modified) modified, \(changes.added) added, \(changes.removed) removed", id: "folderCheckChanges")
+                        row("Since previous check", changes.text, id: "folderCheckChanges")
                     }
                     if let test = report.testFile {
                         row("Write test file", test.wrote ? "PASS" : "FAIL" + (test.error.map { " (\($0))" } ?? ""), id: "folderCheckWrite")
@@ -206,7 +218,10 @@ struct ObsidianFolderCheckView: View {
         }
         .navigationTitle("Obsidian folder check")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if model.folderChosen && model.report == nil { await model.check() } }
+        .task {
+            await launch.runOnce(scope: model.scope)
+            if model.folderChosen && model.report == nil { await model.check() }
+        }
         .sheet(isPresented: $picking) {
             FolderCheckPicker(start: model.pickerStart) { url in
                 picking = false

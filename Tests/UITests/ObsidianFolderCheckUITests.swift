@@ -38,7 +38,10 @@ final class ObsidianFolderCheckUITests: XCTestCase {
         app.launchArguments = ["--ui-test-store", store, "--folder-check-fixture"]
         app.launch()
         openCheck(app)
-        XCTAssertEqual(text("folderCheckLaunchStatus", app).label, "no folder saved")
+        let firstStatus = text("folderCheckLaunchStatus", app)
+        XCTAssertTrue(firstStatus.waitForExistence(timeout: 10))
+        let settled = NSPredicate(format: "label == 'no folder saved'")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: firstStatus)], timeout: 30), .completed, firstStatus.label)
         capture("FolderCheck-01-Before-choosing", app)
 
         app.buttons["folderCheckChoose"].tap()
@@ -66,15 +69,25 @@ final class ObsidianFolderCheckUITests: XCTestCase {
         }
         XCTAssertFalse(open.exists, "folder picker did not close")
 
+        // Choosing the folder only lists it; nothing is written until Write test file is tapped.
+        let count = text("folderCheckMarkdownCount", app)
+        reveal(count, app)
+        XCTAssertTrue(count.waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertEqual(count.label, "Markdown files, 3")
+        XCTAssertFalse(text("folderCheckWrite", app).exists, "no write without a tap")
+        XCTAssertEqual(text("folderCheckNotDownloaded", app).label, "Not yet downloaded, 1")
+        XCTAssertTrue(text("folderCheckAccess", app).label.hasPrefix("Access now, PASS"))
+        capture("FolderCheck-03-First-check-list-only", app)
+
+        let writeTest = app.buttons["folderCheckWriteTest"]
+        reveal(writeTest, app, down: false)
+        writeTest.tap()
         let write = text("folderCheckWrite", app)
         reveal(write, app)
         XCTAssertTrue(write.waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertEqual(write.label, "Write test file, PASS")
         XCTAssertEqual(text("folderCheckReadBack", app).label, "Read back, PASS")
-        XCTAssertEqual(text("folderCheckMarkdownCount", app).label, "Markdown files, 3")
-        XCTAssertEqual(text("folderCheckNotDownloaded", app).label, "Not yet downloaded, 1")
-        XCTAssertTrue(text("folderCheckAccess", app).label.hasPrefix("Access now, PASS"))
-        capture("FolderCheck-03-First-check", app)
+        capture("FolderCheck-03b-Write-test", app)
 
         let again = app.buttons["folderCheckAgain"]
         reveal(again, app, down: false)
@@ -82,7 +95,7 @@ final class ObsidianFolderCheckUITests: XCTestCase {
         let changes = text("folderCheckChanges", app)
         reveal(changes, app)
         XCTAssertTrue(changes.waitForExistence(timeout: 60))
-        XCTAssertEqual(changes.label, "Since previous check, 0 modified, 0 added, 0 removed")
+        XCTAssertEqual(changes.label, "Since previous check, 0 modified, 0 added, 0 removed; 1 not compared (not downloaded from iCloud)")
 
         let summary = text("folderCheckSummary", app)
         reveal(summary, app)
@@ -103,10 +116,11 @@ final class ObsidianFolderCheckUITests: XCTestCase {
         let launch = text("folderCheckLaunchStatus", app)
         XCTAssertTrue(launch.waitForExistence(timeout: 30))
         XCTAssertTrue(launch.label.hasPrefix("PASS (bookmark restored"), launch.label)
-        let rewrite = text("folderCheckWrite", app)
-        reveal(rewrite, app)
-        XCTAssertTrue(rewrite.waitForExistence(timeout: 60), "screen re-checks the saved folder on open")
-        XCTAssertEqual(text("folderCheckMarkdownCount", app).label, "Markdown files, 3")
+        let recount = text("folderCheckMarkdownCount", app)
+        reveal(recount, app)
+        XCTAssertTrue(recount.waitForExistence(timeout: 60), "screen lists the saved folder on open")
+        XCTAssertEqual(recount.label, "Markdown files, 3")
+        XCTAssertFalse(text("folderCheckWrite", app).exists, "opening the screen never writes")
         capture("FolderCheck-05-After-relaunch", app)
     }
 }

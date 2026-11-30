@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // Obsidian folder check: an on-device diagnostic, not sync.
@@ -21,6 +22,7 @@ func folderCheckCode(_ error: Error) -> String {
 enum FolderCheckFailure: Error, Equatable {
     case noFolder
     case foreignTestFile
+    case testFileNotDownloaded
     case unexpectedItem
     case readBackMismatch
     case coordinationDidNotRun
@@ -28,6 +30,7 @@ enum FolderCheckFailure: Error, Equatable {
         switch self {
         case .noFolder: return "no folder chosen"
         case .foreignTestFile: return "existing Jot-access-check.md was not written by Jot, left untouched"
+        case .testFileNotDownloaded: return "Jot-access-check.md is not downloaded from iCloud, so Jot cannot confirm it wrote it; left untouched"
         case .unexpectedItem: return "Jot-access-check.md is not a plain file, left untouched"
         case .readBackMismatch: return "read-back text differs from what was written"
         case .coordinationDidNotRun: return "file coordination did not run"
@@ -103,12 +106,22 @@ struct FolderListing: Equatable {
 
 struct FolderChanges: Equatable {
     var modified = 0, added = 0, removed = 0
+    /// Present in both checks but not downloaded in at least one, so there is no modified time to compare.
+    var notCompared = 0
     init(previous: FolderListing, current: FolderListing) {
         for (path, date) in current.files {
             guard let before = previous.files[path] else { added += 1; continue }
-            if let before, let date, before != date { modified += 1 }
+            if let before, let date { if before != date { modified += 1 } } else { notCompared += 1 }
         }
         removed = previous.files.keys.filter { current.files[$0] == nil }.count
+    }
+}
+
+extension FolderChanges {
+    var text: String {
+        var line = "\(modified) modified, \(added) added, \(removed) removed"
+        if notCompared > 0 { line += "; \(notCompared) not compared (not downloaded from iCloud)" }
+        return line
     }
 }
 
@@ -222,12 +235,21 @@ enum FolderProbe {
     /// True when the file exists and carries Jot's marker; false when missing; throws otherwise.
     @discardableResult
     static func requireOwnedOrMissing(_ url: URL) throws -> Bool {
+        // An undownloaded iCloud item with this name may be the owner's own file. Its marker
+        // cannot be checked without downloading it, so treat it as not Jot's.
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        var info = stat()
+        if lstat(placeholder.path, &info) == 0 { throw FolderCheckFailure.testFileNotDownloaded }
         let values: URLResourceValues
-        do { values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) }
+        do { values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
+                                                       .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return false }
         catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) { return false }
         guard values.isRegularFile == true, values.isSymbolicLink != true, (values.fileSize ?? 0) <= 64 * 1024 else {
             throw FolderCheckFailure.unexpectedItem
+        }
+        if values.isUbiquitousItem == true, let status = values.ubiquitousItemDownloadingStatus, status != .current {
+            throw FolderCheckFailure.testFileNotDownloaded // dataless item
         }
         let head = try Data(contentsOf: url).prefix(marker.utf8.count)
         guard head == Data(marker.utf8) else { throw FolderCheckFailure.foreignTestFile }
@@ -296,7 +318,8 @@ enum FolderAccessCheck {
     }
 }
 
-/// Holds the result of the bookmark check made when Jot opened, so the check screen can show it.
+/// The first bookmark restore since Jot started. It runs when the check screen is first opened,
+/// never at app launch, so Jot does not touch the folder unless the owner opens the screen.
 @MainActor
 final class ObsidianFolderLaunchCheck: ObservableObject {
     static let shared = ObsidianFolderLaunchCheck()
@@ -338,7 +361,7 @@ enum FolderCheckSummary {
         }
         func pass(_ ok: Bool) -> String { ok ? "PASS" : "FAIL" }
         var lines = ["Jot Obsidian folder check (test)", "Jot \(appVersion), \(system)"]
-        lines.append("Access when Jot opened: " + describe(launch) + (launchAt.map { " at " + stamp($0) } ?? ""))
+        lines.append("First access since Jot opened: " + describe(launch) + (launchAt.map { " at " + stamp($0) } ?? ""))
         guard let report else {
             lines.append("Folder check: not run yet")
             return lines.joined(separator: "\n")
@@ -355,10 +378,13 @@ enum FolderCheckSummary {
             lines.append("List Markdown files: FAIL (\(error))")
         }
         if let changes = report.changes {
-            lines.append("Since previous check: \(changes.modified) modified, \(changes.added) added, \(changes.removed) removed")
+            lines.append("Since previous check: " + changes.text)
+        }
+        if report.testFile == nil, report.testFileRemoved == nil {
+            lines.append("Write test: not run (tap Write test file)")
         }
         if let test = report.testFile {
-            lines.append("Write \(FolderProbe.testFileName): " + pass(test.wrote) + (test.wrote ? "" : test.error.map { " (\($0))" } ?? ""))
+            lines.append("Write \(FolderProbe.testFileName): " + pass(test.wrote) + (test.wrote ? test.writtenAt.map { " at " + stamp($0) } ?? "" : test.error.map { " (\($0))" } ?? ""))
             if test.wrote {
                 lines.append("Read back test file: " + pass(test.readBackMatches) + (test.readBackMatches ? "" : test.error.map { " (\($0))" } ?? ""))
             }
