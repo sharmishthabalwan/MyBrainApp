@@ -165,6 +165,11 @@ final class LibraryStore: ObservableObject {
         return await transcriptionService.availability()
     }
 
+    func installTranscriptionModel() async throws -> TranscriptionAvailability {
+        guard let transcriptionService else { throw NoteStoreError.storeUnavailable }
+        return try await transcriptionService.installModel()
+    }
+
     func transcripts(noteID: UUID) async throws -> [Transcript] {
         guard let repository else { throw NoteStoreError.storeUnavailable }
         return try await repository.transcriptPersistence.transcripts(noteID: noteID)
