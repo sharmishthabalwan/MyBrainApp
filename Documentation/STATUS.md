@@ -49,9 +49,8 @@ Owner feedback from this run: recording should start in place rather than on a s
 
 | Branch | Work | State |
 | --- | --- | --- |
-| `milestone/first-iphone-run` | First iPhone run: signing setup, speech model download, Export recording | Pull request pending; this merges first |
-| `claude/recording-ux-42b615` | Phone recording UX rework, including recording in the background | Separate session, stacked on the branch above |
-| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request open for review. Built on `milestone/first-iphone-run` (pull request 6), so it contains that branch's commits until 6 merges. No screens changed |
+| `claude/recording-ux-42b615` | Phone recording UX rework, including recording in the background | Separate session, built on the first-iPhone-run work (pull request 6, now on `main`) |
+| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request open for review. No screens changed. One-way: export a backup on the phone before installing |
 
 ## Built but not connected
 

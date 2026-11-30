@@ -2,6 +2,15 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 30 November 2026 · testing does not gate execution
+
+Decided by the owner in the Architect session, answering "May pull requests merge on my review and your OK, with your phone testing afterwards?" with "Yes, test after merge":
+
+- Pull requests may merge after the Architect session's review and the owner's OK. The owner's phone testing happens afterwards, in their night and morning test slots, and findings become follow-up fixes. Nothing merges without the owner's say-so.
+- Milestone briefs must not wait on a merge or on the owner's testing; sessions build on in-flight branches and reconcile later.
+- Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
+- Each pull request carries a short owner test script.
+
 ## 29 to 30 November 2026 · data model version 7
 
 Agreed by the owner in the Architect session on 29 November; built on branch `claude/cranky-davinci-54a8b5`:
@@ -9,7 +18,7 @@ Agreed by the owner in the Architect session on 29 November; built on branch `cl
 - **One combined, one-way migration to model version 7**, by Core Data's automatic (inferred) migration only. It adds several recordings per note, a media table for photos and videos, a separate text-edit time and a deletion marker. Sync bookkeeping stays outside the database. Watch and CarPlay captures need no new fields.
 - **No deletion feature.** The deletion marker only hides notes from reads; adding delete, Recently Deleted or purge is a separate owner decision.
 - **Library order uses the latest text edit.** Pinning, finishing a transcription, or adding a recording or media does not reorder notes.
-- **The precondition that pull request 6 and the recording rework merge first was withdrawn** (owner: testing on the phone should not block execution work). Version 7 is built on top of pull request 6's branch.
+- **The precondition that pull request 6 and the recording rework merge first was withdrawn** (owner: testing on the phone should not block execution work). Version 7 was built on top of pull request 6's branch, which has since merged.
 
 Implementation choices made in this milestone, for owner and Architect review:
 
