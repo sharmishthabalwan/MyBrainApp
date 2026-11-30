@@ -1,0 +1,112 @@
+import XCTest
+
+/// Watch Simulator journeys with generated audio (`-JotWatchSyntheticAudio`) and an isolated store.
+final class WatchRecordingUITests: XCTestCase {
+    private var storeName = ""
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        storeName = "UITest\(UUID().uuidString.prefix(8))"
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-JotWatchSyntheticAudio", "-JotWatchStoreName", storeName]
+        app.launch()
+        return app
+    }
+
+    func testRecordPauseResumeSaveAndRelaunch() throws {
+        var app = launch()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "0")
+        snapshot(app, "1 Ready to record")
+
+        app.buttons["watch.record"].tap()
+        XCTAssertTrue(app.buttons["watch.pause"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["watch.status"].label, "Recording")
+        sleep(2)
+        snapshot(app, "2 Recording")
+
+        app.buttons["watch.pause"].tap()
+        XCTAssertTrue(app.buttons["watch.resume"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["watch.status"].label, "Paused")
+        let pausedAt = app.staticTexts["watch.elapsed"].label
+        sleep(2)
+        XCTAssertEqual(app.staticTexts["watch.elapsed"].label, pausedAt, "time does not advance while paused")
+        snapshot(app, "3 Paused")
+
+        app.buttons["watch.resume"].tap()
+        XCTAssertTrue(app.buttons["watch.pause"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot(app, "4 Resumed")
+
+        app.buttons["watch.save"].tap()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1")
+        snapshot(app, "5 Saved")
+
+        app.terminate()
+        app = launch()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1", "saved recording is still there after relaunch")
+        snapshot(app, "6 After relaunch")
+
+        app.buttons["watch.waiting"].tap()
+        let row = app.descendants(matching: .any)["watch.waiting.row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("0:0"), "row shows a duration: \(row.label)")
+        snapshot(app, "7 Waiting for phone list")
+    }
+
+    func testRecordingCutOffByAppExitIsRecoveredAtLaunch() throws {
+        var app = launch()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        app.buttons["watch.record"].tap()
+        XCTAssertTrue(app.buttons["watch.pause"].waitForExistence(timeout: 5))
+        sleep(2)
+        app.terminate() // No Save: the app is stopped mid-recording.
+
+        app = launch()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1")
+        XCTAssertTrue(app.staticTexts["watch.message"].label.contains("Recovered 1"))
+        snapshot(app, "8 Recovered after app exit")
+        app.buttons["watch.waiting"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["watch.waiting.row"].waitForExistence(timeout: 5))
+        snapshot(app, "9 Recovered recording in list")
+    }
+
+    func testDiscardNeedsConfirmationAndKeepsSavedRecordings() throws {
+        let app = launch()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        app.buttons["watch.record"].tap()
+        XCTAssertTrue(app.buttons["watch.save"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["watch.save"].tap()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+
+        app.buttons["watch.record"].tap()
+        XCTAssertTrue(app.buttons["watch.discard"].waitForExistence(timeout: 5))
+        app.buttons["watch.discard"].tap()
+        let confirm = app.buttons["Discard"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        snapshot(app, "10 Discard confirmation")
+        // Cancelling keeps recording.
+        app.buttons["Keep recording"].tap()
+        XCTAssertTrue(app.buttons["watch.save"].waitForExistence(timeout: 5))
+
+        app.buttons["watch.discard"].tap()
+        XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Discard"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1", "discard removed only the unsaved take")
+    }
+
+    private func snapshot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
