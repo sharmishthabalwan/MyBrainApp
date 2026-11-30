@@ -55,6 +55,17 @@ struct BackupView: View {
                 if let message = model.message {
                     Section { Text(message).accessibilityIdentifier("backupStatus") }.id("backupResult")
                 }
+                Section {
+                    NavigationLink {
+                        ObsidianFolderCheckView(scope: store.preferenceScope)
+                    } label: {
+                        Label("Obsidian folder check", systemImage: "checklist")
+                    }
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("openObsidianFolderCheck")
+                } header: { Text("Test") } footer: {
+                    Text("Checks whether Jot can read and write your Obsidian folder. Nothing is synced.")
+                }
                 Section("Recovered copies on this iPhone") {
                     if model.unavailableRecovered > 0 {
                         Text("Some recovered copies could not be read. Their files have been kept.")
