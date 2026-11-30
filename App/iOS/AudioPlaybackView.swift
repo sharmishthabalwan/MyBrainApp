@@ -109,3 +109,72 @@ struct AudioPlaybackView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in model.stop() }
     }
 }
+
+/// Hands a copy of the saved original to the system share sheet. The original in the vault is never moved or changed.
+struct AudioExportButton: View {
+    private struct ExportedRecording: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    let createdAt: Date
+    let resolveURL: @MainActor () async throws -> URL
+    @State private var exported: ExportedRecording?
+    @State private var preparing = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button("Export recording", systemImage: "square.and.arrow.up") {
+                Task { await prepare() }
+            }
+            .buttonStyle(.bordered)
+            .tint(.primary)
+            .frame(minHeight: 44)
+            .disabled(preparing)
+            .accessibilityIdentifier("exportRecordingButton")
+            if let error {
+                Text(error).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("exportRecordingError")
+            }
+        }
+        .sheet(item: $exported) { item in
+            ActivitySheet(url: item.url).presentationDetents([.medium, .large])
+        }
+    }
+
+    private func prepare() async {
+        guard !preparing else { return }
+        preparing = true
+        defer { preparing = false }
+        do {
+            let source = try await resolveURL() // Verifies the original before copying it.
+            let files = FileManager.default
+            // Earlier export copies are cleared here, not on dismissal, so a share target is never cut off mid-read.
+            let exports = files.temporaryDirectory.appendingPathComponent("RecordingExports", isDirectory: true)
+            try? files.removeItem(at: exports)
+            let folder = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH.mm"
+            let fileExtension = source.pathExtension.isEmpty ? "m4a" : source.pathExtension
+            let copy = folder.appendingPathComponent("Jot recording \(formatter.string(from: createdAt)).\(fileExtension)")
+            try files.copyItem(at: source, to: copy)
+            error = nil
+            exported = ExportedRecording(url: copy)
+        } catch {
+            self.error = "Could not prepare the recording for export. Your recording is still saved."
+        }
+    }
+}
+
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
