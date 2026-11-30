@@ -20,6 +20,7 @@ struct MyBrainApp: App {
             .tint(Color(red: 243 / 255, green: 61 / 255, blue: 103 / 255))
             .preferredColorScheme(.light)
             .task { await store.load() }
+            .task { await ObsidianFolderLaunchCheck.shared.runOnce(scope: store.preferenceScope) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await store.importShares() }

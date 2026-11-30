@@ -1,6 +1,6 @@
 # Jot · current status
 
-Updated 29 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
+Updated 30 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
 
 ## Where things are
 
@@ -30,6 +30,7 @@ Evidence for all of these is Simulator and fixture testing from earlier runs. On
 | New phone recording controls, shortcut and Control Centre entry | branch `codex/voice-shortcuts-plan` | Separate preview app, Simulator-tested with fixtures |
 | Photo notes | branch `codex/media-capture-plan` | Separate preview. Video capture and player not built |
 | CarPlay scene and widget preview | branch `codex/car-capture-feasibility` | Builds and renders in a preview. No real CarPlay, microphone or voice engine |
+| Obsidian folder check (test screen) | branch `milestone/obsidian-folder-check`, pull request open | Backups → Test → Obsidian folder check. Picks a folder once, saves a bookmark, checks access when Jot opens, lists Markdown files by metadata, writes/reads/removes only `Jot-access-check.md`, copyable pass/fail summary. Unit and Simulator UI tests with a local synthetic folder. **iCloud/Obsidian behaviour on the iPhone is untested** until the owner runs the five-minute script in the pull request |
 
 The three `codex/*` branches were built against an older baseline. Integrate their intended pieces into current `main`; do not copy their whole `App` folder over it.
 
@@ -42,7 +43,7 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 - **Real iPhone:** microphone, permissions, offline behaviour, Share Sheet from real apps, backup to real iCloud Drive.
 - **Apple Developer account:** the owner has a free Apple ID. Paid enrolment is needed for CarPlay and the App Store, and is the owner's step.
 - **CarPlay permission:** must be requested from Apple after enrolment; approval is not guaranteed.
-- **Obsidian:** whether the iPhone app can reliably read and write the Obsidian iCloud folder is unproven.
+- **Obsidian:** whether the iPhone app can reliably read and write the Obsidian iCloud folder is unproven. The folder check screen exists to answer this; the owner's phone run is the evidence.
 - **Android Auto:** whether a note-capture app qualifies is unverified.
 
 ## Planned order
