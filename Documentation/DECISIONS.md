@@ -12,15 +12,14 @@ After the first round of on-phone checks:
 - **The note screen gets a bottom row of actions:** Delete, Move (to an area) and Star. Star will later feed Insights AI review and flashcards; that part is future scope. This is its own milestone in a separate session.
 - **The owner's phone testing does not block other work.** Independent milestones run in parallel sessions. The owner tests at night and in the morning.
 
-## 29 November 2026 · phone recording
+## 30 November 2026 · testing does not gate execution
 
-Decided by the owner after trying recording on the phone:
+Decided by the owner in the Architect session, answering "May pull requests merge on my review and your OK, with your phone testing afterwards?" with "Yes, test after merge":
 
-- **Recording happens in place**, with the controls inline the way WhatsApp does it: tap to record, Pause, play back while paused, Resume, Delete with confirmation, and Save (the record control becomes Save). No separate recording screen, no hold or lock.
-- **Recording continues in the background and on the lock screen.** It no longer stops and saves on leaving the app. Real interruptions such as a call still stop the recording and save what was captured.
-- **Automatic transcription is approved, on the iPhone only.** One minute after a voice note is created, it is transcribed in the background without getting in the way, and the transcript is saved with the note. If that fails or cannot run, it runs the next time the app is in the foreground. No server and no automatic model download.
-- **Several recordings per note is parked** as a future feature with its own, independent migration (possibly merging voice notes into one note instead).
-- The lock-screen and Dynamic Island recording widget will use the voice-note button's gradient and Apple's default island behaviour. It is built separately, after the recording work lands.
+- Pull requests may merge after the Architect session's review and the owner's OK. The owner's phone testing happens afterwards, in their night and morning test slots, and findings become follow-up fixes. Nothing merges without the owner's say-so.
+- Milestone briefs must not wait on a merge or on the owner's testing; sessions build on in-flight branches and reconcile later.
+- Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
+- Each pull request carries a short owner test script.
 
 ## 29 November 2026 · first iPhone run
 
@@ -29,6 +28,11 @@ Decided by the owner while testing Jot on a real iPhone for the first time:
 - **Jot may download Apple's on-device speech model.** When the model is missing, the note shows a "Download speech model" button; the download starts only when the owner taps it. Transcription itself stays on the phone. This replaces the earlier "no model download" boundary of the transcription pilot. Third-party engines, server transcription and automatic downloads remain unapproved.
 - **Voice notes have an "Export recording" action** that hands a copy of the original audio to the iPhone share sheet. The saved original is not moved or changed.
 - **Signing uses the owner's free Personal Team.** The team ID is read from `Config/Local.xcconfig`, which is not committed.
+- **Recording continues in the background.** The app must no longer stop and save a recording when it leaves the foreground or the phone locks. Real interruptions (calls, microphone loss) still preserve what was captured.
+- **Recording controls sit inline,** the way WhatsApp's do, not on a separate screen. Tap to start with no hold or lock; Pause, paused playback, Resume, confirmed Delete; the record control becomes Save.
+- **Several recordings per note is parked** as a future feature, with its migration done independently. Merging voice notes into one note is a possible form of it.
+- **Automatic transcription is approved, on-device only.** About one minute after a voice note is created, transcribe it in the background and save the transcript in the note, without interfering with use of the app. If it fails or cannot run, it runs the next time the app is in the foreground. It never starts a model download by itself.
+- **Recording widget (lock screen and Dynamic Island):** shows a recording indicator, a running counter and a "Stop and save" action; the compact island has no buttons. It uses the same multicoloured gradient as the voice note button, and follows Apple's default island behaviour (tap opens the app, touch and hold expands). Design first, build after the recording rework.
 
 ## 29 November 2026 · takeover review and direction
 
