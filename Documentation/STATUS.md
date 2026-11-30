@@ -71,7 +71,7 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 
 - **Real iPhone:** microphone, permission prompt, playback and transcription are confirmed. Still open: offline behaviour, Share Sheet from real apps, backup to real iCloud Drive, Areas and pins, and recording while locked.
 - **Apple Developer account:** the owner has a free Apple ID. Paid enrolment is needed for CarPlay and the App Store, and is the owner's step.
-- **CarPlay permission:** must be requested from Apple after enrolment; approval is not guaranteed.
+- **CarPlay permission:** must be requested from Apple after enrolment; approval is not guaranteed. Rules researched 30 November in `Documentation/CARPLAY_SIRI_RULES.md`: the only route to recording on the car screen is the voice-based conversational category, and a record-only app's fit is uncertain. Siri-in-car and background recording start are unproven. Request draft and enrolment checklist are in that file.
 - **Obsidian:** whether the iPhone app can reliably read and write the Obsidian iCloud folder is unproven.
 - **Android Auto:** whether a note-capture app qualifies is unverified.
 
