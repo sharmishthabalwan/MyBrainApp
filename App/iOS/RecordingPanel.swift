@@ -26,7 +26,7 @@ struct RecordingPanel: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .jotGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .frame(maxWidth: 500)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -103,7 +103,9 @@ struct RecordingPanel: View {
                 confirmingDelete = true
             } label: {
                 Image(systemName: "trash").font(.title3)
-                    .frame(width: 48, height: 48).contentShape(Rectangle())
+                    .frame(width: 48, height: 48)
+                    .jotGlass(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
             .disabled(controller.isBusy || controller.draft == nil)
             .accessibilityLabel("Delete recording")
@@ -116,10 +118,12 @@ struct RecordingPanel: View {
                     if controller.phase == .recording { controller.pause() }
                     else { Task { await controller.resume() } }
                 } label: {
-                    Image(systemName: controller.phase == .recording ? "pause.circle" : "mic.fill")
-                        .font(controller.phase == .recording ? .largeTitle : .title2)
+                    Image(systemName: controller.phase == .recording ? "pause.fill" : "mic.fill")
+                        .font(.title2)
                         .foregroundStyle(Self.accent)
-                        .frame(width: 56, height: 48).contentShape(Rectangle())
+                        .frame(width: 56, height: 56)
+                        .jotGlass(in: Circle(), interactive: true)
+                        .contentShape(Circle())
                 }
                 .accessibilityLabel(controller.phase == .recording ? "Pause recording" : "Resume recording")
                 .accessibilityIdentifier("pauseResumeRecordingButton")
@@ -133,8 +137,8 @@ struct RecordingPanel: View {
                     .font(.title3.bold())
                     .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
-                    .background(Self.accent, in: Circle())
-                    .shadow(color: .purple.opacity(0.18), radius: 8, y: 3)
+                    .jotGlass(in: Circle(), interactive: true, tint: Self.accent)
+                    .contentShape(Circle())
             }
             .disabled(!(controller.isCapturing || controller.phase == .review))
             .accessibilityLabel("Save voice note")
@@ -170,5 +174,19 @@ struct RecordingWaveform: View {
         .accessibilityLabel("Recording level")
         .accessibilityValue(levels.last.map { "\(Int($0 * 100)) percent" } ?? "Silent")
         .accessibilityIdentifier("recordingWaveform")
+    }
+}
+
+/// Liquid Glass on iOS 26 and later; the thinnest system material before that.
+extension View {
+    @ViewBuilder
+    func jotGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else if let tint {
+            self.background(tint, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
     }
 }

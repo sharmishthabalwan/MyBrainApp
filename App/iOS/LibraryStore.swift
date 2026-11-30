@@ -209,16 +209,6 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Automatic transcription
 
-    /// Voice notes saved on or after the day automatic transcription arrived. Older recordings keep
-    /// the manual Transcribe button, so an existing library is not transcribed all at once.
-    private var autoTranscriptionSince: Date {
-        let key = "autoTranscribeSince.v1." + preferenceScope
-        if let date = UserDefaults.standard.object(forKey: key) as? Date { return date }
-        let now = Date.now
-        UserDefaults.standard.set(now, forKey: key)
-        return now
-    }
-
     /// Asks for an automatic transcription pass after `seconds`. A pass already transcribing is never
     /// cancelled by a new request; it simply looks again when it finishes.
     func scheduleAutomaticTranscription(after seconds: TimeInterval) {
@@ -231,7 +221,8 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    /// Transcribes, on this iPhone, voice notes that are at least a minute old and have no transcript.
+    /// Transcribes, on this iPhone, every voice note that is at least a minute old and has no transcript,
+    /// including recordings saved before automatic transcription existed. One note at a time.
     /// Runs only while Jot is open and not recording, never downloads a speech model, and never changes
     /// the note's own text: the transcript is stored alongside the note, as with manual transcription.
     /// A failed or cancelled attempt (for example on leaving the app) is tried again next time Jot is
@@ -242,10 +233,10 @@ final class LibraryStore: ObservableObject {
         guard case .ready = await transcriptionService.availability() else { return }
         autoTranscriptionPassRunning = true
         autoTranscriptionRerun = false
-        let since = autoTranscriptionSince
         var nextDue: Date?
-        for note in notes {
-            guard let asset = note.audio, note.createdAt >= since else { continue }
+        // Every voice note without a transcript, older ones included, newest recording first.
+        for note in notes.sorted(by: { $0.createdAt > $1.createdAt }) {
+            guard let asset = note.audio else { continue }
             let due = note.createdAt.addingTimeInterval(autoTranscriptionDelay)
             if due > .now { nextDue = min(nextDue ?? due, due); continue }
             guard let existing = try? await repository.transcriptPersistence.transcripts(noteID: note.id) else { continue }

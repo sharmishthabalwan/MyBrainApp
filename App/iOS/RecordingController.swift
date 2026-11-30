@@ -23,8 +23,12 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var levels: [Float] = []
     @Published private(set) var message: String?
-    /// Shown after the panel closes, e.g. when an interruption saved the recording.
-    @Published var notice: String?
+    /// Shown after the panel closes, e.g. when an interruption saved the recording. It goes away by
+    /// itself `noticeDismissDelay` seconds after the interruption is over and Jot is on screen.
+    @Published var notice: String? { didSet { armNoticeDismissal() } }
+    var noticeDismissDelay: Double = 10
+    private var interruptionInProgress = false { didSet { armNoticeDismissal() } }
+    private var noticeTask: Task<Void, Never>?
     @Published private(set) var previewReady = false
     @Published private(set) var previewPlaying = false
     @Published private(set) var lastSavedNoteID: UUID?
@@ -386,6 +390,17 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         }
     }
 
+    private func armNoticeDismissal() {
+        noticeTask?.cancel(); noticeTask = nil
+        guard notice != nil, !interruptionInProgress, UIApplication.shared.applicationState == .active else { return }
+        let delay = noticeDismissDelay
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
     private func observeSession() {
         let center = NotificationCenter.default
         func on(_ name: Notification.Name, _ handler: @escaping @MainActor (Notification) -> Void) {
@@ -394,14 +409,19 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             })
         }
         on(AVAudioSession.interruptionNotification) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else {
+                self?.interruptionInProgress = false // The call or Siri has ended.
+                return
+            }
+            self?.interruptionInProgress = true
             Task { await self?.protectiveSave("Recording stopped because of an interruption, such as a call. What you recorded was saved as a voice note.") }
         }
         if #available(iOS 27.0, *) {
             on(AVAudioSession.didBecomeInactiveNotification) { [weak self] note in
                 guard let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext,
                       context.source == .system else { return }
+                self?.interruptionInProgress = true
                 Task { await self?.protectiveSave("Recording stopped because of an interruption, such as a call. What you recorded was saved as a voice note.") }
             }
         }
@@ -409,6 +429,15 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   raw == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             Task { await self?.protectiveSave("Recording stopped because the microphone was disconnected. What you recorded was saved as a voice note.") }
+        }
+        // The dismissal countdown only runs while the message can be read. Coming back to Jot also
+        // counts as the interruption being over, in case the system sends no end notice.
+        on(UIApplication.didBecomeActiveNotification) { [weak self] _ in
+            self?.interruptionInProgress = false
+            self?.armNoticeDismissal()
+        }
+        on(UIApplication.willResignActiveNotification) { [weak self] _ in
+            self?.noticeTask?.cancel(); self?.noticeTask = nil
         }
         on(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
             Task { await self?.protectiveSave("Recording stopped because the iPhone’s audio system restarted. What you recorded was saved as a voice note.") }

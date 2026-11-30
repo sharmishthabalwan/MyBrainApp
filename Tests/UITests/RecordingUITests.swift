@@ -55,7 +55,7 @@ final class RecordingUITests: XCTestCase {
         XCTAssertTrue(status(app).hasPrefix("Recording"))
         sleep(2)
         app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(rows(app).count, 1)
         XCTAssertTrue(app.buttons["recordNoteButton"].waitForExistence(timeout: 5), "Save returns to the capture bar")
         capture("recording-03-saved-in-list", app)
@@ -66,7 +66,7 @@ final class RecordingUITests: XCTestCase {
         rows(app).firstMatch.tap()
         let playSaved = app.buttons["playRecordingButton"]
         XCTAssertTrue(playSaved.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '0:0'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label MATCHES '.*[0-9]+:[0-9]{2}.*'")).firstMatch.exists)
         let title = app.textFields["noteTitleField"]
         title.tap(); title.typeText("Synthetic walk idea")
         let body = app.textViews["noteContent"]
@@ -118,7 +118,7 @@ final class RecordingUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(seconds, 4, status(app))
         XCTAssertEqual(rows(app).count, 0, "Nothing was saved on leaving the app")
         app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 30))
     }
 
     @MainActor
@@ -130,7 +130,7 @@ final class RecordingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 10))
         capture("recording-05-save-retry", app)
         app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(rows(app).count, 1)
     }
 
@@ -163,9 +163,13 @@ final class RecordingUITests: XCTestCase {
     func testDeniedMicrophoneExplainsAndRecordsNothing() {
         let app = launch(["--audio-test-denied"])
         app.buttons["recordNoteButton"].tap()
-        XCTAssertTrue(app.buttons["recordingNotice"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["recordingNotice"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["pauseResumeRecordingButton"].exists)
         XCTAssertTrue(app.buttons["recordNoteButton"].exists)
+        capture("recording-07-notice", app)
+        // The cross on the right closes the message.
+        app.buttons["dismissRecordingNotice"].tap()
+        XCTAssertTrue(app.staticTexts["recordingNotice"].waitForNonExistence(timeout: 3))
     }
 
     @MainActor

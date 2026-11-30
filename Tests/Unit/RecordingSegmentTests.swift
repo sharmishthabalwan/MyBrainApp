@@ -108,8 +108,13 @@ final class RecordingSegmentTests: XCTestCase {
 
     // MARK: Controller (generated audio, isolated library)
 
+    /// In the app the library owns its recorder for the app's whole life. Recorders made by earlier
+    /// tests still hear the interruption notices later tests post, so their libraries are kept alive.
+    private static var libraries: [LibraryStore] = []
+
     private func controller() async throws -> (RecordingController, LibraryStore) {
         let store = LibraryStore(testStoreURL: try folder().appendingPathComponent("Library.sqlite"))
+        Self.libraries.append(store)
         await store.load()
         XCTAssertTrue(store.isReady)
         return (RecordingController(store: store, fixture: true), store)
@@ -181,6 +186,26 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertEqual(recorder.phase, .ready)
         XCTAssertEqual(store.notes.count, 1)
         XCTAssertNotNil(recorder.notice)
+    }
+
+    func testInterruptionMessageGoesAwayOnlyAfterTheCallEnds() async throws {
+        let (recorder, _) = try await controller()
+        recorder.noticeDismissDelay = 0.4
+        await recorder.start()
+        await wait(0.3)
+        let center = NotificationCenter.default
+        center.post(name: AVAudioSession.interruptionNotification, object: nil,
+                    userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        for _ in 0..<60 where recorder.notice == nil { await wait(0.05) }
+        XCTAssertNotNil(recorder.notice)
+        await wait(0.8)
+        XCTAssertNotNil(recorder.notice, "Stays while the call is still going")
+        center.post(name: AVAudioSession.interruptionNotification, object: nil,
+                    userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue])
+        await wait(0.2)
+        XCTAssertNotNil(recorder.notice, "Not gone the moment the call ends")
+        await wait(0.6)
+        XCTAssertNil(recorder.notice)
     }
 
     func testMicrophoneRouteLossStopsAndSaves() async throws {

@@ -102,7 +102,6 @@ struct LibraryView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if store.isReady { filterControls }
             }
-            .background { Image("BrowsingBackground").resizable().scaledToFill().ignoresSafeArea() }
             .modifier(LibrarySearchField(query: $query, showingSearch: $showingSearch))
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
@@ -186,20 +185,35 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     if let notice = recorder.notice {
-                        Button { recorder.notice = nil } label: {
+                        HStack(alignment: .top, spacing: 8) {
                             Text(notice).font(.footnote).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityIdentifier("recordingNotice")
+                            Button { recorder.notice = nil } label: {
+                                Image(systemName: "xmark").font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -10).padding(.trailing, -8)
+                            .accessibilityLabel("Dismiss message")
+                            .accessibilityIdentifier("dismissRecordingNotice")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Dismisses this message")
-                        .accessibilityIdentifier("recordingNotice")
+                        .padding(12)
+                        .jotGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .padding(.horizontal, 16)
                         .frame(maxWidth: 500)
+                        .transition(.opacity)
                     }
                     if !recorder.isActive { captureBar }
                 }
+            }
+            // After the bottom bars, so the background runs under them and the glass shows it.
+            .background {
+                GeometryReader { geometry in
+                    Image("BrowsingBackground").resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                }.ignoresSafeArea().accessibilityHidden(true)
             }
             .task(id: SearchRequest(query: query, revision: store.notesRevision)) {
                 if hasQuery {
@@ -218,6 +232,7 @@ struct LibraryView: View {
             }
         }
         .animation(.snappy(duration: 0.25), value: recorder.isActive)
+        .animation(.easeInOut(duration: 0.25), value: recorder.notice)
     }
 
     private var captureBar: some View {
@@ -247,7 +262,7 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .disabled(!store.isReady)
         .padding(4)
-        .background(.regularMaterial, in: Capsule())
+        .jotGlass(in: Capsule())
         .frame(maxWidth: 500)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
