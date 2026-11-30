@@ -12,11 +12,11 @@ struct WatchHomeView: View {
                 case .saving: ProgressView("Saving")
                 }
             }
-            .navigationTitle("Jot")
         }
     }
 
     private var idle: some View {
+        // No title while recording: the timer needs the space.
         ScrollView {
             VStack(spacing: 10) {
                 Button(action: model.record) {
@@ -52,6 +52,7 @@ struct WatchHomeView: View {
                 .accessibilityIdentifier("watch.waiting")
             }
         }
+        .navigationTitle("Jot")
     }
 }
 
