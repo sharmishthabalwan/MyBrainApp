@@ -141,6 +141,10 @@ final class RecordingSegmentTests: XCTestCase {
         // Kept under the note it belongs to, never deleted, and reported only once.
         let kept = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Kept/\(draft.noteID.uuidString)").path)
         XCTAssertEqual(kept.count, 1)
+        // Not marked reported until the app has shown the message.
+        let unshown = try await AudioVault(root: root).recover()
+        XCTAssertEqual(unshown.keptParts.count, 1)
+        try await vault.markKeptPartsReported(unshown.keptParts)
         let relaunch = try await AudioVault(root: root).recover()
         XCTAssertNil(relaunch.issue)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Kept/\(draft.noteID.uuidString)").path).count, 1)
@@ -153,10 +157,102 @@ final class RecordingSegmentTests: XCTestCase {
         try tone(try await vault.nextPartURL(draft), seconds: 1)
         try Data(repeating: 7, count: 4096).write(to: try await vault.nextPartURL(draft))
         _ = try await vault.finish(draft)
-        let atSave = try await vault.takeUnreportedKeptParts(noteID: draft.noteID)
+        let atSave = try await vault.unreportedKeptParts(noteID: draft.noteID)
         XCTAssertEqual(atSave.count, 1)
+        try await vault.markKeptPartsReported(atSave)
         let relaunch = try await AudioVault(root: root).recover(excluding: [draft.id])
         XCTAssertNil(relaunch.issue)
+    }
+
+    func testAPartWithNoAudioIsKeptButNotReportedAsLost() async throws {
+        let root = try folder()
+        let vault = AudioVault(root: root)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1)
+        // Resume then Pause at once: a valid file with no audio in it.
+        let empty = try await vault.nextPartURL(draft)
+        let writer = try AVAudioFile(forWriting: empty, settings: AudioVault.partSettings(rate: 48000))
+        writer.close()
+        _ = try await vault.finish(draft)
+        let unreported = try await vault.unreportedKeptParts(noteID: nil)
+        XCTAssertTrue(unreported.isEmpty, "\(unreported)")
+        let kept = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Kept/\(draft.noteID.uuidString)").path)
+        XCTAssertEqual(kept.count, 1, "kept, never deleted")
+        let relaunch = try await AudioVault(root: root).recover(excluding: [draft.id])
+        XCTAssertNil(relaunch.issue)
+    }
+
+    func testPausedPlaybackFileIsReusedThenRemovedBeforeSaving() async throws {
+        let root = try folder()
+        let vault = AudioVault(root: root)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 0.5)
+        try tone(try await vault.nextPartURL(draft), seconds: 0.5)
+        let first = try await vault.pausedPreviewURL(draft)
+        let made = try XCTUnwrap(try FileManager.default.attributesOfItem(atPath: first.path)[.modificationDate] as? Date)
+        try await Task.sleep(for: .milliseconds(1100))
+        let again = try await vault.pausedPreviewURL(draft)
+        XCTAssertEqual(again, first)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: again.path)[.modificationDate] as? Date, made, "not rebuilt when the parts are unchanged")
+        // Resume makes it stale: it goes at once.
+        let third = try await vault.nextPartURL(draft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        try tone(third, seconds: 0.5)
+        _ = try await vault.pausedPreviewURL(draft)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        // Save removes it before encoding, even when the encode then fails.
+        await vault.failNextEncodeForTesting()
+        do { _ = try await vault.finish(draft); XCTFail("encode should fail") } catch {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+    }
+
+    func testFailedEncodeKeepsEveryPartAndSaveRetries() async throws {
+        let (recorder, store) = try await controller()
+        await recorder.start()
+        await wait(0.3)
+        recorder.pause()
+        await recorder.resume()
+        await wait(0.3)
+        let vault = try XCTUnwrap(store.audioVault)
+        await vault.failNextEncodeForTesting()
+        await recorder.save()
+        XCTAssertEqual(recorder.phase, .review)
+        XCTAssertNotNil(recorder.message)
+        XCTAssertTrue(store.notes.isEmpty)
+        let draft = try XCTUnwrap(recorder.draft)
+        let root = await vault.root
+        let parts = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Staging/\(draft.id.uuidString)-parts").path)
+        XCTAssertEqual(parts.filter { $0.hasPrefix("part-") }.count, 2, "\(parts)")
+        await recorder.save()
+        XCTAssertEqual(recorder.phase, .ready)
+        XCTAssertEqual(store.notes.count, 1)
+        XCTAssertEqual(try XCTUnwrap(store.notes.first?.audio).duration, 0.6, accuracy: 0.3)
+    }
+
+    func testKeptPartAndAStrayFileAreBothReportedAndNeitherHidesTheOther() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let store = LibraryStore(testStoreURL: url)
+        Self.libraries.append(store)
+        await store.load()
+        let vault = try XCTUnwrap(store.audioVault)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1)
+        try Data(repeating: 7, count: 4096).write(to: try await vault.nextPartURL(draft))
+        _ = try await vault.finish(draft)
+        let root = await vault.root
+        try Data("stray".utf8).write(to: root.appendingPathComponent("Files/stray.bin"))
+        let relaunched = LibraryStore(testStoreURL: url)
+        Self.libraries.append(relaunched)
+        await relaunched.load()
+        let message = try XCTUnwrap(relaunched.audioRecoveryError)
+        XCTAssertTrue(message.contains("Part of a recording could not be read"), message)
+        XCTAssertTrue(message.contains("Additional audio files"), message)
+        // Reported once: the next launch still mentions the stray file but not the kept part.
+        let third = LibraryStore(testStoreURL: url)
+        Self.libraries.append(third)
+        await third.load()
+        XCTAssertFalse(third.audioRecoveryError?.contains("Part of a recording") ?? false)
+        XCTAssertTrue(third.audioRecoveryError?.contains("Additional audio files") ?? false)
     }
 
     func testRecoveryNeverSeesADraftStartedInThisRun() async throws {
@@ -275,25 +371,28 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertNil(relaunched.audioRecoveryError)
     }
 
-    /// Save tapped while Resume is still reopening the microphone must never leave capture
-    /// running with nothing behind it.
-    func testSaveDuringResumeLeavesAConsistentState() async throws {
+    /// Save and Delete tapped while Resume is still reopening the microphone are refused, so
+    /// capture can never be left running with nothing behind it.
+    func testSaveAndDeleteAreRefusedWhileResuming() async throws {
         let (recorder, store) = try await controller()
         await recorder.start()
         await wait(0.3)
         recorder.pause()
-        async let resumed: Void = recorder.resume()
+        recorder.resumeDelayForTesting = 0.6
+        let resuming = Task { await recorder.resume() }
+        for _ in 0..<40 where !recorder.isResuming { await wait(0.01) }
+        XCTAssertTrue(recorder.isResuming)
+        XCTAssertTrue(recorder.isBusy)
         await recorder.save()
-        await resumed
-        if recorder.phase == .ready {
-            XCTAssertEqual(store.notes.count, 1)
-        } else {
-            XCTAssertEqual(recorder.phase, .recording)
-            XCTAssertNotNil(recorder.draft)
-            await recorder.save()
-            XCTAssertEqual(store.notes.count, 1)
-        }
+        XCTAssertTrue(store.notes.isEmpty, "Save is refused during Resume")
+        let deleted = await recorder.discard()
+        XCTAssertFalse(deleted, "Delete is refused during Resume")
+        XCTAssertNotNil(recorder.draft)
+        await resuming.value
+        XCTAssertEqual(recorder.phase, .recording)
         XCTAssertFalse(recorder.isResuming)
+        await recorder.save()
+        XCTAssertEqual(store.notes.count, 1)
     }
 
     func testInterruptionStillStopsAndSavesWhatWasRecorded() async throws {
@@ -302,7 +401,7 @@ final class RecordingSegmentTests: XCTestCase {
         await wait(0.4)
         NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
                                         userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
-        for _ in 0..<60 where recorder.phase != .ready { await wait(0.05) }
+        for _ in 0..<60 where recorder.phase != .ready || recorder.notice == nil { await wait(0.05) }
         XCTAssertEqual(recorder.phase, .ready)
         XCTAssertEqual(store.notes.count, 1)
         XCTAssertNotNil(recorder.notice)

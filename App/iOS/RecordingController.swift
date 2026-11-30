@@ -54,6 +54,10 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     /// True while Resume is reopening the microphone. Save and Delete wait for it, so they can
     /// never leave the microphone on with no recording behind it.
     @Published private(set) var isResuming = false
+    #if DEBUG
+    /// Test hook: holds Resume open, as a slow microphone start would.
+    var resumeDelayForTesting: Double?
+    #endif
     var isCapturing: Bool { phase == .recording || phase == .paused }
     var previewTime: Double { previewPlayer?.currentTime ?? 0 }
 
@@ -158,6 +162,9 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         stopPreview()
         isResuming = true
         defer { isResuming = false }
+        #if DEBUG
+        if let delay = resumeDelayForTesting { try? await Task.sleep(for: .seconds(delay)) }
+        #endif
         do {
             if !isFixture { _ = try await AudioSessionControl.shared.activateRecording(owner: sessionOwner) }
             try await startPart()
@@ -171,6 +178,10 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     /// The record control becomes Save once recording has started.
     func save() async {
         guard let draft, let vault, !isResuming, phase == .recording || phase == .paused || phase == .review else { return }
+        // Ending the audio session below means a save in the background (after a call, say) is no
+        // longer kept alive by audio; ask iOS for time to finish encoding and committing the note.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Save voice note")
+        defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
         if phase == .recording { stopPart() }
         phase = .saving
         message = nil
@@ -182,8 +193,10 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             finished = try await vault.finish(draft)
             self.draft = finished
         } catch {
-            phase = .problem
-            message = AudioCaptureError.invalidRecording.localizedDescription
+            // Every recorded part is still on disk (for example the iPhone ran out of space while
+            // encoding). Save tries again.
+            phase = .review
+            message = "Couldn’t finish saving this recording. Your audio is kept. If your iPhone is low on space, free some up, then tap Save to try again."
             return
         }
         do {
@@ -191,8 +204,9 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             lastSavedNoteID = finished.noteID
             reset()
             // A part that could not be read was kept aside: say so now, not only on a later launch.
-            if let kept = try? await vault.takeUnreportedKeptParts(noteID: finished.noteID), !kept.isEmpty {
+            if let kept = try? await vault.unreportedKeptParts(noteID: finished.noteID), !kept.isEmpty {
                 notice = "Saved. Part of this recording could not be read, so the note is shorter than the recording. That part has been kept in Jot’s private files."
+                try? await vault.markKeptPartsReported(kept)
             }
         } catch {
             phase = .review
@@ -212,6 +226,8 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             stopTimer()
             if !isFixture { await AudioSessionControl.shared.end(owner: sessionOwner) }
             reset()
+            // An automatic transcription that gave way to this recording can run again.
+            store.scheduleAutomaticTranscription(after: 2)
             return true
         } catch {
             phase = previous

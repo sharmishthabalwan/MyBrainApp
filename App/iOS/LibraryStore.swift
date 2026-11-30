@@ -346,7 +346,8 @@ final class LibraryStore: ObservableObject {
         do {
             let recovery = try await repository.audioVault.recover(excluding: activeRecordingIDs)
             var pending: [AudioDraft] = []
-            audioRecoveryError = recovery.issue
+            // Every message is kept; none replaces another.
+            var messages: [String] = recovery.issue.map { [$0] } ?? []
             for draft in recovery.drafts {
                 do {
                     if try await repository.recordingIsCommitted(draft) {
@@ -354,13 +355,17 @@ final class LibraryStore: ObservableObject {
                     } else { pending.append(draft) }
                 } catch {
                     pending.append(draft)
-                    audioRecoveryError = "A recording needs recovery review. Its files have been retained."
+                    let text = "A recording needs recovery review. Its files have been retained."
+                    if !messages.contains(text) { messages.append(text) }
                 }
             }
             let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
-                audioRecoveryError = "Additional audio files need recovery review. They have been retained, and your library has not been reset."
+                messages.append("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
             }
+            audioRecoveryError = messages.isEmpty ? nil : messages.joined(separator: " ")
+            // Only now that the message is on screen are the kept parts recorded as reported.
+            try? await repository.audioVault.markKeptPartsReported(recovery.keptParts)
             recoveredRecordings = pending
         } catch {
             audioRecoveryError = "Recording recovery could not be opened. Your existing notes are still available; audio files have not been removed."
