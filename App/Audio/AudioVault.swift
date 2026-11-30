@@ -8,12 +8,16 @@ actor AudioVault {
     static let maximumBytes: Int64 = 25 * 1024 * 1024
     let root: URL
     private let manager = FileManager.default
+    /// Drafts started in this run and not yet saved or deleted. Recovery never touches them, even
+    /// before the recorder has had a chance to register the draft as its own.
+    private var capturing: Set<UUID> = []
 
     init(root: URL) { self.root = root }
 
     func begin() throws -> AudioDraft {
         try prepare()
         let draft = AudioDraft(id: UUID(), noteID: UUID(), createdAt: .now, title: "", asset: nil, published: false)
+        capturing.insert(draft.id)
         try writeJournal(draft)
         return draft
     }
@@ -85,8 +89,10 @@ actor AudioVault {
         return url
     }
 
-    /// A new, empty file for the next stretch of recording between pauses. Each stretch is
-    /// closed (stopped) before the next starts, so every finished part is a complete, playable file.
+    /// A new, empty file for the next stretch of recording between pauses. Parts are uncompressed
+    /// Core Audio Format files: CAF leaves the audio data size open ("unknown") until the file is
+    /// closed, so a part stays readable up to its last written audio even if iOS ends Jot while it
+    /// is recording. AAC (.m4a) parts were unreadable until stopped. Save encodes AAC once.
     func nextPartURL(_ draft: AudioDraft) throws -> URL {
         let current = try readJournal(draft.id)
         guard current.noteID == draft.noteID, !current.published, current.asset == nil else { throw AudioCaptureError.changedFile }
@@ -95,7 +101,7 @@ actor AudioVault {
         let values = try folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
         guard values.isSymbolicLink != true, values.isDirectory == true else { throw AudioCaptureError.unavailable }
         try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: folder.path)
-        let url = folder.appendingPathComponent(String(format: "part-%03d.m4a", try partURLs(draft.id).count))
+        let url = folder.appendingPathComponent(String(format: "part-%03d.caf", try partURLs(draft.id).count))
         guard !manager.fileExists(atPath: url.path) else { throw AudioCaptureError.changedFile }
         return url
     }
@@ -108,9 +114,11 @@ actor AudioVault {
         let readable = try partURLs(draft.id).filter(Self.isReadable)
         guard !readable.isEmpty else { throw AudioCaptureError.invalidRecording }
         if readable.count == 1 { return readable[0] }
-        let preview = partsFolder(draft.id).appendingPathComponent("preview.m4a")
+        let preview = partsFolder(draft.id).appendingPathComponent("preview.caf")
         try removeIfPresent(preview)
-        try Self.join(readable, into: preview)
+        // Uncompressed, so preparing paused playback stays quick; it is not the saved original.
+        let rate = try AVAudioFile(forReading: readable[0]).processingFormat.sampleRate
+        try Self.join(readable, into: preview, settings: Self.partSettings(rate: rate))
         return preview
     }
 
@@ -128,6 +136,7 @@ actor AudioVault {
         let current = try readJournal(draft.id)
         guard current.asset == asset, current.noteID == draft.noteID else { throw AudioCaptureError.changedFile }
         // Never remove the saved original. Only its private recovery copies/journal.
+        capturing.remove(draft.id)
         try removeIfPresent(partsFolder(draft.id))
         try removeIfPresent(stagingURL(draft.id))
         try removeIfPresent(journalURL(draft.id))
@@ -138,6 +147,7 @@ actor AudioVault {
     func discard(_ draft: AudioDraft) throws {
         let current = try readJournal(draft.id)
         guard current.noteID == draft.noteID else { throw AudioCaptureError.changedFile }
+        capturing.remove(draft.id)
         if let asset = current.asset, manager.fileExists(atPath: root.appendingPathComponent(asset.relativePath).path) {
             let url = try verifiedURL(asset)
             try manager.removeItem(at: url)
@@ -149,9 +159,11 @@ actor AudioVault {
         try syncDirectory(root.appendingPathComponent("Staging"))
     }
 
-    /// `excluding` names a draft that is still being recorded; it is left untouched.
-    func recover(excluding active: Set<UUID> = []) throws -> (drafts: [AudioDraft], issue: String?) {
+    /// `excluding` names a draft that is still being recorded; it is left untouched, as is any
+    /// draft this vault started in this run.
+    func recover(excluding excluded: Set<UUID> = []) throws -> (drafts: [AudioDraft], issue: String?) {
         try prepare()
+        let active = excluded.union(capturing)
         var drafts: [AudioDraft] = []
         var issue: String?
         let files = try manager.contentsOfDirectory(at: root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil)
@@ -173,11 +185,33 @@ actor AudioVault {
                 issue = "Some recording recovery files could not be read. They have been retained."
             }
         }
-        let unreadable = root.appendingPathComponent("Staging/Unreadable")
-        if let kept = try? manager.contentsOfDirectory(atPath: unreadable.path), !kept.isEmpty {
-            issue = "Part of a recording could not be read, probably because Jot was closed while it was recording. That part has been kept; the rest of the audio is available."
+        // Told once per kept part, not on every launch.
+        if (try? takeUnreportedKeptParts(noteID: nil))?.isEmpty == false {
+            issue = "Part of a recording could not be read, probably because Jot was closed while it was recording. That part has been kept in Jot’s private files; the rest of the audio is available."
         }
         return (drafts.sorted { $0.createdAt < $1.createdAt }, issue)
+    }
+
+    /// Parts set aside because they could not be read, filed under the note they belong to
+    /// (`Kept/<note id>/`). They are never deleted. Returns those not yet reported to the person
+    /// (for one note, or for all when `noteID` is nil) and records them as reported.
+    func takeUnreportedKeptParts(noteID: UUID?) throws -> [String] {
+        let kept = root.appendingPathComponent("Kept", isDirectory: true)
+        guard manager.fileExists(atPath: kept.path) else { return [] }
+        let ledgerURL = kept.appendingPathComponent("reported.json")
+        var reported = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: ledgerURL))) ?? [])
+        var all: [String] = []
+        let folders = noteID.map { [$0.uuidString] } ?? ((try? manager.contentsOfDirectory(atPath: kept.path)) ?? [])
+        for folder in folders where UUID(uuidString: folder) != nil {
+            let names = (try? manager.contentsOfDirectory(atPath: kept.appendingPathComponent(folder).path)) ?? []
+            all += names.filter { !$0.hasPrefix(".") }.map { folder + "/" + $0 }
+        }
+        let fresh = all.filter { !reported.contains($0) }.sorted()
+        if !fresh.isEmpty {
+            reported.formUnion(fresh)
+            try durableWrite(JSONEncoder().encode(reported.sorted()), to: ledgerURL)
+        }
+        return fresh
     }
 
     func hasUnreferencedFiles(knownIDs: Set<UUID>) throws -> Bool {
@@ -195,34 +229,44 @@ actor AudioVault {
     private func partURLs(_ id: UUID) throws -> [URL] {
         let folder = partsFolder(id)
         guard manager.fileExists(atPath: folder.path) else { return [] }
+        // .m4a parts come from builds before parts were recorded as CAF.
         return try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("part-") && $0.pathExtension == "m4a" }
+            .filter { $0.lastPathComponent.hasPrefix("part-") && ["caf", "m4a"].contains($0.pathExtension) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// Joins the recorded parts into the single staging file that becomes the saved original.
-    /// A part that cannot be opened (for example the last one, if the app was ended while it
-    /// was still being written) is moved aside and kept, never deleted.
+    /// Joins the recorded parts into the single staging file that becomes the saved original: AAC,
+    /// encoded once from the uncompressed parts. A part that cannot be opened is moved to
+    /// `Kept/<note id>/` and kept, never deleted; an opened part with no audio is moved there too.
     private func assembleParts(_ id: UUID) throws {
+        let noteID = try readJournal(id).noteID
         let parts = try partURLs(id)
         let readable = parts.filter(Self.isReadable)
         guard !readable.isEmpty else { throw AudioCaptureError.invalidRecording }
-        let unreadable = parts.filter { !readable.contains($0) }
-        if !unreadable.isEmpty {
-            let aside = root.appendingPathComponent("Staging/Unreadable", isDirectory: true)
-            try manager.createDirectory(at: aside, withIntermediateDirectories: true)
-            for part in unreadable {
-                try manager.moveItem(at: part, to: aside.appendingPathComponent("\(id.uuidString)-\(part.lastPathComponent)"))
+        let aside = parts.filter { !readable.contains($0) }
+        if !aside.isEmpty {
+            let kept = root.appendingPathComponent("Kept/\(noteID.uuidString)", isDirectory: true)
+            try manager.createDirectory(at: kept, withIntermediateDirectories: true)
+            for part in aside {
+                let destination = kept.appendingPathComponent("\(id.uuidString)-\(part.lastPathComponent)")
+                if Self.opensEmpty(part) {
+                    // Opens fine but holds no audio (ended the instant it started): kept as "empty-",
+                    // and not reported as lost audio.
+                    try manager.moveItem(at: part, to: kept.appendingPathComponent("empty-" + destination.lastPathComponent))
+                } else {
+                    try manager.moveItem(at: part, to: destination)
+                }
             }
-            try syncDirectory(aside)
+            try syncDirectory(kept)
         }
         let joined = partsFolder(id).appendingPathComponent("joined.m4a")
         try removeIfPresent(joined)
-        if readable.count == 1 {
-            // A recording that was never paused keeps its exact recorded bytes.
+        if readable.count == 1, readable[0].pathExtension == "m4a" {
+            // A single part from an earlier build is already AAC: keep its exact bytes.
             try manager.copyItem(at: readable[0], to: joined)
         } else {
-            try Self.join(readable, into: joined)
+            let rate = try AVAudioFile(forReading: readable[0]).processingFormat.sampleRate
+            try Self.join(readable, into: joined, settings: Self.savedSettings(rate: rate))
         }
         try syncFile(joined)
         try manager.moveItem(at: joined, to: stagingURL(id))
@@ -234,19 +278,33 @@ actor AudioVault {
         sampleRate >= 32000 ? 64000 : 24000
     }
 
+    /// Recording parts: 16-bit mono linear PCM in a CAF file.
+    nonisolated static func partSettings(rate: Double) -> [String: Any] {
+        [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+         AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+         AVLinearPCMIsNonInterleaved: false]
+    }
+
+    /// The saved original: mono AAC.
+    nonisolated static func savedSettings(rate: Double) -> [String: Any] {
+        [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+         AVEncoderBitRateKey: encoderBitRate(for: rate)]
+    }
+
     nonisolated static func isReadable(_ url: URL) -> Bool {
         guard let file = try? AVAudioFile(forReading: url) else { return false }
         return file.length > 0
     }
 
-    /// Decodes each part and encodes them, in order, into one AAC file at the first part's sample
-    /// rate. Parts recorded at another rate (for example after switching to a Bluetooth headset)
-    /// are converted.
-    nonisolated static func join(_ parts: [URL], into destination: URL) throws {
-        let first = try AVAudioFile(forReading: parts[0])
-        let rate = first.processingFormat.sampleRate
-        let output = try AVAudioFile(forWriting: destination, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: encoderBitRate(for: rate)])
+    nonisolated static func opensEmpty(_ url: URL) -> Bool {
+        (try? AVAudioFile(forReading: url))?.length == 0
+    }
+
+    /// Decodes each part and writes them, in order, into one file at the first part's sample rate
+    /// with `settings`. Parts recorded at another rate (for example after switching to a Bluetooth
+    /// headset) are converted.
+    nonisolated static func join(_ parts: [URL], into destination: URL, settings: [String: Any]) throws {
+        let output = try AVAudioFile(forWriting: destination, settings: settings)
         let target = output.processingFormat
         let chunk: AVAudioFrameCount = 8192
         for part in parts {

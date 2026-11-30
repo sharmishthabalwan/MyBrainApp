@@ -127,7 +127,7 @@ final class RecordingUITests: XCTestCase {
         record(app)
         sleep(1)
         app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 30))
         capture("recording-05-save-retry", app)
         app.buttons["saveRecordingButton"].tap()
         XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
@@ -140,11 +140,11 @@ final class RecordingUITests: XCTestCase {
         record(app)
         sleep(1)
         app.buttons["saveRecordingButton"].tap()
-        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["recordingMessage"].waitForExistence(timeout: 30))
         app.terminate()
         app.launch()
         let recovery = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recoverRecording-'")).firstMatch
-        XCTAssertTrue(recovery.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(recovery.waitForExistence(timeout: 60), app.debugDescription)
         recovery.tap()
         let title = app.textFields["recordingTitleField"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))

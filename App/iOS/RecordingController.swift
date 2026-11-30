@@ -50,7 +50,10 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     var vault: AudioVault? { store.audioVault }
     /// True while the recording panel replaces the capture bar.
     var isActive: Bool { phase != .ready }
-    var isBusy: Bool { phase == .requesting || phase == .saving || phase == .discarding }
+    var isBusy: Bool { phase == .requesting || phase == .saving || phase == .discarding || isResuming }
+    /// True while Resume is reopening the microphone. Save and Delete wait for it, so they can
+    /// never leave the microphone on with no recording behind it.
+    @Published private(set) var isResuming = false
     var isCapturing: Bool { phase == .recording || phase == .paused }
     var previewTime: Double { previewPlayer?.currentTime ?? 0 }
 
@@ -104,6 +107,9 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             let draft = try await vault.begin()
             self.draft = draft
             store.activeRecordingIDs.insert(draft.id)
+            // Automatic transcription yields to recording (no new pass starts while a recording is
+            // active, and one in progress is cancelled); it is tried again later.
+            await store.yieldAutomaticTranscription()
             accumulated = 0
             elapsed = 0
             levels = []
@@ -144,12 +150,14 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
     }
 
     func resume() async {
-        guard phase == .paused else { return }
+        guard phase == .paused, !isResuming else { return }
         guard accumulated < Self.limit - 0.5 else {
             message = "This recording has reached the ten-minute limit. Save it, or delete it."
             return
         }
         stopPreview()
+        isResuming = true
+        defer { isResuming = false }
         do {
             if !isFixture { _ = try await AudioSessionControl.shared.activateRecording(owner: sessionOwner) }
             try await startPart()
@@ -162,7 +170,7 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
 
     /// The record control becomes Save once recording has started.
     func save() async {
-        guard let draft, let vault, phase == .recording || phase == .paused || phase == .review else { return }
+        guard let draft, let vault, !isResuming, phase == .recording || phase == .paused || phase == .review else { return }
         if phase == .recording { stopPart() }
         phase = .saving
         message = nil
@@ -182,6 +190,10 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
             try await store.saveRecording(finished, title: title)
             lastSavedNoteID = finished.noteID
             reset()
+            // A part that could not be read was kept aside: say so now, not only on a later launch.
+            if let kept = try? await vault.takeUnreportedKeptParts(noteID: finished.noteID), !kept.isEmpty {
+                notice = "Saved. Part of this recording could not be read, so the note is shorter than the recording. That part has been kept in Jot’s private files."
+            }
         } catch {
             phase = .review
             message = "Your recording could not be saved. The audio is kept. Tap Save to try again."
@@ -293,8 +305,7 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         if !isFixture {
             let sessionRate = AVAudioSession.sharedInstance().sampleRate
             let rate = sessionRate > 0 ? sessionRate : 48000
-            let recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: AudioVault.encoderBitRate(for: rate)])
+            let recorder = try AVAudioRecorder(url: url, settings: AudioVault.partSettings(rate: rate))
             recorder.delegate = self
             recorder.isMeteringEnabled = true
             guard recorder.prepareToRecord() else {
@@ -384,7 +395,7 @@ final class RecordingController: NSObject, ObservableObject, AVAudioRecorderDele
         guard phase == .recording else { return }
         await save()
         if phase == .ready {
-            notice = reason
+            notice = reason + (notice.map { " " + $0 } ?? "")
         } else if message != nil {
             message = reason + " " + (message ?? "")
         }
@@ -473,8 +484,8 @@ enum AudioTestSupport {
     /// Generated tone standing in for microphone audio. Never real speech.
     static func writeFixture(to url: URL, duration: Double = 2, frequency: Double = 440) throws {
         try autoreleasepool {
-            let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000])
+            let file = try AVAudioFile(forWriting: url, settings: url.pathExtension == "caf"
+                ? AudioVault.partSettings(rate: 48000) : AudioVault.savedSettings(rate: 48000))
             let frames = AVAudioFrameCount(max(12000, Int(duration * 48000)))
             guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
                   let samples = buffer.floatChannelData?[0] else { throw AudioCaptureError.invalidRecording }

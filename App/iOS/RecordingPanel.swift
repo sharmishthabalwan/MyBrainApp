@@ -125,6 +125,7 @@ struct RecordingPanel: View {
                         .jotGlass(in: Circle(), interactive: true)
                         .contentShape(Circle())
                 }
+                .disabled(controller.isResuming)
                 .accessibilityLabel(controller.phase == .recording ? "Pause recording" : "Resume recording")
                 .accessibilityIdentifier("pauseResumeRecordingButton")
             }
@@ -140,7 +141,7 @@ struct RecordingPanel: View {
                     .jotGlass(in: Circle(), interactive: true, tint: Self.accent)
                     .contentShape(Circle())
             }
-            .disabled(!(controller.isCapturing || controller.phase == .review))
+            .disabled(controller.isBusy || !(controller.isCapturing || controller.phase == .review))
             .accessibilityLabel("Save voice note")
             .accessibilityHint("Ends the recording and saves it as a new note")
             .accessibilityIdentifier("saveRecordingButton")

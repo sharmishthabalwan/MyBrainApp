@@ -50,9 +50,10 @@ final class LibraryStore: ObservableObject {
 
     #if DEBUG
     /// Unit tests: an isolated library in a temporary folder, with no share import.
-    init(testStoreURL: URL) {
+    init(testStoreURL: URL, failFirstSave: Bool = false) {
         storeURL = testStoreURL
-        beforeCommit = nil
+        let failure = FailOnce()
+        beforeCommit = failFirstSave ? { @Sendable in try failure.check() } : nil
         shareImportEnabled = false
     }
     #endif
@@ -264,6 +265,13 @@ final class LibraryStore: ObservableObject {
         } else if let nextDue {
             scheduleAutomaticTranscription(after: nextDue.timeIntervalSinceNow + 0.5)
         }
+    }
+
+    /// Called when recording starts: an automatic pass in progress is cancelled (and retried on a
+    /// later pass); a transcription the person started is left alone.
+    func yieldAutomaticTranscription() async {
+        guard autoTranscribingAssetID != nil else { return }
+        await transcriptionService?.cancel()
     }
 
     func cancelTranscription() async {
