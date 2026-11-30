@@ -37,7 +37,7 @@ struct AreaPreference: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-private enum AreaDestination: Hashable { case area(String), unsorted }
+private enum AreaDestination: Hashable { case area(String), unsorted, recentlyDeleted }
 
 struct AreasTabView: View {
     @ObservedObject var store: LibraryStore
@@ -95,6 +95,26 @@ struct AreasTabView: View {
                             }
                         }
                         .frame(minHeight: max(280, page.size.height - 188))
+
+                        NavigationLink(value: AreaDestination.recentlyDeleted) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "trash").accessibilityHidden(true)
+                                Text("Recently deleted").font(.subheadline.bold())
+                                Spacer()
+                                if store.deletedNotesLoaded { Text("\(store.deletedNotes.count)").font(.caption) }
+                                Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                            }
+                            .padding(14)
+                            .frame(minHeight: 44)
+                            .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 16))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Recently deleted")
+                        .accessibilityValue(store.deletedNotesLoaded ? countLabel(store.deletedNotes.count) : "")
+                        .accessibilityIdentifier("recentlyDeletedButton")
+                        .disabled(!store.isReady)
+                        .task(id: store.isReady) { if store.isReady { try? await store.loadDeletedNotes() } }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -103,15 +123,11 @@ struct AreasTabView: View {
             .background { background }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: AreaDestination.self) { destination in
-                let title: String = switch destination {
-                case .area(let id): areas.first(where: { $0.id == id })?.name ?? "Area"
-                case .unsorted: "Unsorted"
+                switch destination {
+                case .area(let id): areaNotes(notes(in: id), title: areas.first(where: { $0.id == id })?.name ?? "Area")
+                case .unsorted: areaNotes(unsorted, title: "Unsorted")
+                case .recentlyDeleted: RecentlyDeletedView(store: store)
                 }
-                let shown: [Note] = switch destination {
-                case .area(let id): notes(in: id)
-                case .unsorted: unsorted
-                }
-                areaNotes(shown, title: title)
             }
             .navigationDestination(for: UUID.self) { id in NoteDetailView(store: store, noteID: id) }
         }

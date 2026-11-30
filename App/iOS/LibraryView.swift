@@ -450,6 +450,13 @@ struct HomeNoteGrid: View {
                             .accessibilityLabel("Pinned")
                             .accessibilityIdentifier("pinnedNote-" + note.id.uuidString)
                     }
+                    if note.isStarred {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Starred")
+                            .accessibilityIdentifier("starredNote-" + note.id.uuidString)
+                    }
                     if note.hasTitle { Text(note.title).font(.subheadline.bold()) }
                     if note.audio == nil || !note.content.isEmpty {
                         Text(note.previewText)
@@ -467,7 +474,7 @@ struct HomeNoteGrid: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(note.accessibilitySummary)
-            .accessibilityValue([note.isPinned ? "Pinned" : "", areaLabel, note.updatedAt.formatted(date: .abbreviated, time: .omitted)].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityValue([note.isPinned ? "Pinned" : "", note.isStarred ? "Starred" : "", areaLabel, note.updatedAt.formatted(date: .abbreviated, time: .omitted)].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityHint("Opens this note")
             .accessibilityIdentifier("noteRow-\(note.id.uuidString)")
         }

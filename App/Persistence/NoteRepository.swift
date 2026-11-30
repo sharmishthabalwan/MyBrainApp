@@ -67,17 +67,130 @@ final class NoteRepository {
         }
     }
 
+    /// Live notes only. Notes in Recently deleted are left out of the library and search.
     func notes(matching query: String = "") async throws -> [Note] {
         let search = try NoteSearchQuery(query)
         let context = context
         return try await context.perform {
             let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
-            request.predicate = TranscriptPersistence.noteSearchPredicate(terms: search.terms)
+            let live = NSPredicate(format: "deletedAt == nil")
+            request.predicate = TranscriptPersistence.noteSearchPredicate(terms: search.terms).map {
+                NSCompoundPredicate(andPredicateWithSubpredicates: [live, $0])
+            } ?? live
             let values = try context.fetch(request).map(Self.snapshot)
             guard Set(values.map(\.id)).count == values.count else { throw NoteStoreError.invalidData }
             return values.sorted {
                 if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
                 return $0.createdAt > $1.createdAt
+            }
+        }
+    }
+
+    /// Notes in Recently deleted, most recently deleted first.
+    func deletedNotes() async throws -> [Note] {
+        let context = context
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+            request.predicate = NSPredicate(format: "deletedAt != nil")
+            let values = try context.fetch(request).map(Self.snapshot)
+            return values.sorted {
+                if $0.deletedAt == $1.deletedAt { return $0.id.uuidString < $1.id.uuidString }
+                return ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast)
+            }
+        }
+    }
+
+    /// Every saved audio original the library still refers to, including notes in Recently deleted.
+    func referencedAudioIDs() async throws -> Set<UUID> {
+        let context = context
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "AudioAsset")
+            return Set(try context.fetch(request).compactMap { $0.value(forKey: "id") as? UUID })
+        }
+    }
+
+    /// Stars or unstars a note. Like pinning, this does not change its text, edit date or revision.
+    func setStarred(id: UUID, isStarred: Bool) async throws -> Note {
+        try await changeMarker(id: id) { object, current in
+            guard current.isStarred != isStarred else { return false }
+            object.setValue(isStarred ? Date() : nil, forKey: "starredAt")
+            return true
+        }
+    }
+
+    /// Moves a note to Recently deleted. Its text, audio, transcripts and Areas are kept untouched.
+    func moveToRecentlyDeleted(id: UUID) async throws -> Note {
+        try await changeMarker(id: id) { object, current in
+            guard !current.isDeleted else { return false }
+            object.setValue(Date(), forKey: "deletedAt")
+            return true
+        }
+    }
+
+    /// Brings a note back from Recently deleted with its Areas, pin and star as they were.
+    func restoreDeleted(id: UUID) async throws -> Note {
+        try await changeMarker(id: id) { object, current in
+            guard current.isDeleted else { return false }
+            object.setValue(nil, forKey: "deletedAt")
+            return true
+        }
+    }
+
+    /// Removes a note that is already in Recently deleted, with its transcripts, Area memberships and
+    /// saved audio original. Only called after the person confirms. The database row goes first, so a
+    /// failure never leaves a note pointing at missing audio; a file that cannot be removed is reported.
+    func deletePermanently(id: UUID) async throws {
+        let context = context
+        let beforeCommit = beforeCommit
+        let removedAudio: AudioAsset? = try await context.perform {
+            do {
+                let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+                request.predicate = NSPredicate(format: "id == %@", id as NSUUID)
+                request.fetchLimit = 2
+                let matches = try context.fetch(request)
+                guard matches.count <= 1 else { throw NoteStoreError.invalidData }
+                guard let object = matches.first else { throw NoteStoreError.missingNote }
+                let current = try Self.snapshot(object)
+                guard current.isDeleted else { throw NoteStoreError.notInRecentlyDeleted }
+                let transcripts = NSFetchRequest<NSManagedObject>(entityName: "Transcript")
+                transcripts.predicate = NSPredicate(format: "noteID == %@", id as NSUUID)
+                for transcript in try context.fetch(transcripts) { context.delete(transcript) }
+                if let audio = object.value(forKey: "audio") as? NSManagedObject { context.delete(audio) }
+                context.delete(object) // Area memberships cascade.
+                try beforeCommit?()
+                try context.save()
+                return current.audio
+            } catch {
+                context.rollback()
+                throw error as? NoteStoreError ?? .saveFailed
+            }
+        }
+        if let removedAudio {
+            do { try await audioVault.removeDeletedOriginal(removedAudio) }
+            catch { throw NoteStoreError.audioCleanupFailed }
+        }
+    }
+
+    private func changeMarker(id: UUID, _ change: @escaping @Sendable (NSManagedObject, Note) throws -> Bool) async throws -> Note {
+        let context = context
+        let beforeCommit = beforeCommit
+        return try await context.perform {
+            do {
+                let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+                request.predicate = NSPredicate(format: "id == %@", id as NSUUID)
+                request.fetchLimit = 2
+                let matches = try context.fetch(request)
+                guard matches.count <= 1 else { throw NoteStoreError.invalidData }
+                guard let object = matches.first else { throw NoteStoreError.missingNote }
+                let current = try Self.snapshot(object)
+                guard try change(object, current) else { return current }
+                let updated = try Self.snapshot(object)
+                try beforeCommit?()
+                try context.save()
+                return updated
+            } catch {
+                context.rollback()
+                throw error as? NoteStoreError ?? .saveFailed
             }
         }
     }
@@ -302,6 +415,8 @@ final class NoteRepository {
                     capturedText: capturedText, sourceURLs: urls, createdAt: createdAt, updatedAt: updatedAt,
                     captureMethod: method, sourcePlatform: platform, revision: revision, schemaVersion: version,
                     capturePayloadDigest: object.value(forKey: "capturePayloadDigest") as? String, audio: audio,
-                    isPinned: (object.value(forKey: "isPinned") as? NSNumber)?.boolValue ?? false)
+                    isPinned: (object.value(forKey: "isPinned") as? NSNumber)?.boolValue ?? false,
+                    starredAt: object.value(forKey: "starredAt") as? Date,
+                    deletedAt: object.value(forKey: "deletedAt") as? Date)
     }
 }

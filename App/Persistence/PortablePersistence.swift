@@ -69,6 +69,8 @@ final class PortablePersistence {
                         "sourceURLsJSON": urls, "createdAt": n.createdAt, "updatedAt": n.updatedAt, "captureMethod": n.captureMethod,
                         "sourcePlatform": n.sourcePlatform, "revision": n.revision, "schemaVersion": n.schemaVersion, "isPinned": n.isPinned])
                     object.setValue(n.capturePayloadDigest, forKey: "capturePayloadDigest")
+                    object.setValue(n.starredAt, forKey: "starredAt")
+                    object.setValue(n.deletedAt, forKey: "deletedAt")
                     notes[n.id] = object
                     if let a = n.audio {
                         let asset = row("AudioAsset", ["id": a.id, "noteID": a.noteID, "relativePath": a.relativePath,

@@ -1,6 +1,6 @@
 # Jot · current status
 
-Updated 29 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
+Updated 30 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
 
 ## Where things are
 
@@ -19,7 +19,8 @@ Evidence for all of these is Simulator and fixture testing from earlier runs. On
 | Share Sheet capture | Text and URLs through a local inbox |
 | Voice recording and playback | Original audio kept; recovery after interruption. Old controls, not the new Pause/Resume design |
 | Apple transcription | Manual, on-device, installed languages only |
-| Areas and pins | Data model version 6 |
+| Areas and pins | Manual Areas, a note can be in several |
+| Note action bar: Delete, Move, Star | Branch `claude/note-actions-bar-d28d89`, pull request pending review. Data model version 7. Delete goes to Recently deleted (Areas tab) with Restore and a confirmed Delete permanently. Simulator only |
 | Backup and restore | Export to a chosen folder; restore opens a separate read-only copy |
 
 ## Built but not connected

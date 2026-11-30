@@ -2,6 +2,16 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 30 November 2026 · note actions: Delete, Move, Star
+
+The owner asked for a bottom action row on the note screen (Delete, Move, Star) and decided:
+
+- **Delete moves a note to Recently deleted, after a confirmation.** It can be restored from there with its text, audio, transcripts, Areas, pin and star unchanged. Nothing is ever removed automatically.
+- **Only a confirmed "Delete permanently" inside Recently deleted removes a note**, and that also removes its saved audio original. This is the one deliberate exception to "saved originals are never deleted"; it needs the person's explicit confirmation on a note already in Recently deleted.
+- **Data model version 7 is approved**: a deleted-at date and a starred marker on each note, as a lightweight upgrade that keeps every existing note. The starred marker is stored as the date it was starred (empty when not starred), which gives the same on/off flag and keeps older backups readable.
+- **Star only marks the note for now**: a filled star inside the note and on the home cards. Using starred notes for Insights review or flashcards is future scope, with no AI work.
+- **Move** reuses the existing manual Area assignment; a note can be in several Areas.
+
 ## 29 November 2026 · takeover review and direction
 
 The owner moved development from ChatGPT/Codex to Claude and, after a full review, decided:

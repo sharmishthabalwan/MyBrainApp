@@ -260,7 +260,8 @@ final class LibraryStore: ObservableObject {
                     audioRecoveryError = "A recording needs recovery review. Its files have been retained."
                 }
             }
-            let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
+            // Includes notes in Recently deleted, whose originals are still kept.
+            let knownIDs = try await repository.referencedAudioIDs().union(recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
                 audioRecoveryError = "Additional audio files need recovery review. They have been retained, and your library has not been reset."
             }
@@ -323,6 +324,66 @@ final class LibraryStore: ObservableObject {
         if let index = notes.firstIndex(where: { $0.id == saved.id }) {
             notes[index] = saved
         }
+        notesRevision += 1
+    }
+
+    // MARK: Note actions (Star, Delete, Recently deleted)
+
+    /// Notes in Recently deleted, newest deletion first. Loaded on demand.
+    @Published private(set) var deletedNotes: [Note] = []
+    @Published private(set) var deletedNotesLoaded = false
+
+    func setStarred(id: UUID, isStarred: Bool) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let saved = try await repository.setStarred(id: id, isStarred: isStarred)
+        replaceLive(saved)
+    }
+
+    func moveToRecentlyDeleted(id: UUID) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let deleted = try await repository.moveToRecentlyDeleted(id: id)
+        notes.removeAll { $0.id == id }
+        searchResults.removeAll { $0.id == id }
+        deletedNotes.removeAll { $0.id == id }
+        deletedNotes.insert(deleted, at: 0)
+        notesRevision += 1
+    }
+
+    func loadDeletedNotes() async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        deletedNotes = try await repository.deletedNotes()
+        deletedNotesLoaded = true
+    }
+
+    func restoreDeleted(id: UUID) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let restored = try await repository.restoreDeleted(id: id)
+        deletedNotes.removeAll { $0.id == id }
+        replaceLive(restored)
+    }
+
+    /// Only for a note already in Recently deleted, after the person confirms.
+    func deletePermanently(id: UUID) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        do {
+            try await repository.deletePermanently(id: id)
+        } catch NoteStoreError.audioCleanupFailed {
+            deletedNotes.removeAll { $0.id == id }
+            throw NoteStoreError.audioCleanupFailed
+        }
+        deletedNotes.removeAll { $0.id == id }
+    }
+
+    private func replaceLive(_ note: Note) {
+        if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = note }
+        else {
+            notes.append(note)
+            notes.sort {
+                if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
+                return $0.createdAt > $1.createdAt
+            }
+        }
+        if let index = searchResults.firstIndex(where: { $0.id == note.id }) { searchResults[index] = note }
         notesRevision += 1
     }
 
