@@ -66,11 +66,16 @@ The three `codex/*` branches were built against an older baseline. Integrate the
 
 ## Data model version 7 (branch `claude/cranky-davinci-54a8b5`, not on `main`)
 
-Storage only; nothing new is visible in the app. Evidence: 87 unit and integration tests pass on an iPhone 17 Simulator (iOS 27.2), including a migration test from a version 6 store and the restore of a real backup written by the version 6 app (`Tests/Fixtures/V6Backup`). An upgrade in place on the Simulator (version 6 build, then version 7 installed over it, no uninstall) kept every note, pin, Area, recording and transcript. Not tested on a real iPhone.
+Storage only; the one visible change is that "Last edited" on a note now shows the last text edit. Evidence (30 November):
+- 101 unit and integration tests pass on an iPhone 17 Simulator (iOS 27.2), after merging current `main`. They include a migration test from a version 6 store, a version 6 store with a note missing its dates, and the restore of a real backup written by the version 6 app (`Tests/Fixtures/V6Backup`).
+- An upgrade in place on the Simulator (the version 6 app from `main`, then version 7 installed over it, no uninstall) kept every note, pin, Area, recording and transcript. The audio checksum was unchanged.
+- UI tests are **not established**: 14 of 28 failed on a Mac overloaded by other sessions' Simulators, and the `main` baseline could not run. Re-run both, one after the other, on a quiet Mac before merging.
+
+Not tested on a real iPhone.
 
 - A note can hold several recordings (`AudioAsset.position`) and photo or video records (`MediaAsset`). `NoteRepository.appendRecording`, `addMedia`, `reorderMedia` and `media(noteID:)` exist; no screen uses them yet. `Note.audio` still returns the first recording for existing screens.
 - `textEditedAt` changes only when title or body text changes; library order uses it. Existing notes took their `updatedAt`.
-- `deletedAt` exists and hides a note from every read, but nothing sets it: there is still no delete action.
+- `deletedAt` exists, but nothing sets it: there is still no delete action. A note that has it is left out of the library, search, Area members and media lists, and cannot be changed. Recovery, the stray-audio check and backups still count it, so its audio is never orphaned. Backups include such notes, with no marker in their Markdown; that is for the owner to decide with the delete feature.
 - Backups are now format 2 (`jot.snapshot.v2`). Format 1 backups from the version 6 app still restore. An older build cannot open a version 7 library or a format 2 backup.
 - Photo and video files are expected in `Media/Files/` beside the library. Copying them in is the photo-notes feature's job. Starting a recording for an existing note needs a small `AudioVault` change, left to the multi-recording feature.
 
