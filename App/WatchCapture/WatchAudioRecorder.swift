@@ -10,18 +10,31 @@ protocol WatchAudioRecording: AnyObject {
     func resume() throws
     /// Stops and closes the file so the store can finish it.
     func stop()
+    /// Called when recording ends without `stop()` (the system ended it, or the disk is full).
+    /// What was written stays in the file. Called on the main thread.
+    var onUnexpectedStop: (() -> Void)? { get set }
 }
 
 enum WatchRecorderError: Error {
     case microphoneUnavailable
     case couldNotStart
+    /// The recorder already ended; starting it again would replace the file, so it is refused.
+    case alreadyFinished
 }
 
 /// Microphone recorder. Records 16 kHz mono 16-bit PCM into CAF, see `WatchAudioFormat`.
 final class MicrophoneWatchRecorder: NSObject, WatchAudioRecording, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
+    private var lastElapsed: TimeInterval = 0
+    private var stopping = false
+    private var finished = false
+    var onUnexpectedStop: (() -> Void)?
 
-    var elapsed: TimeInterval { recorder?.currentTime ?? 0 }
+    /// Freezes at the last value once recording ends, instead of dropping to zero.
+    var elapsed: TimeInterval {
+        if let recorder, !finished { lastElapsed = max(lastElapsed, recorder.currentTime) }
+        return lastElapsed
+    }
 
     static func settings() -> [String: Any] {
         [
@@ -45,16 +58,45 @@ final class MicrophoneWatchRecorder: NSObject, WatchAudioRecording, AVAudioRecor
         self.recorder = recorder
     }
 
-    func pause() { recorder?.pause() }
+    func pause() {
+        _ = elapsed
+        recorder?.pause()
+    }
 
     func resume() throws {
-        guard let recorder, recorder.record() else { throw WatchRecorderError.couldNotStart }
+        guard let recorder else { throw WatchRecorderError.couldNotStart }
+        // After a finished recording, record() would start a new, empty file over the old one.
+        guard !finished else { throw WatchRecorderError.alreadyFinished }
+        // An interruption (call, alarm, Siri) may have deactivated the session.
+        try AVAudioSession.sharedInstance().setActive(true)
+        guard recorder.record() else { throw WatchRecorderError.couldNotStart }
     }
 
     func stop() {
+        stopping = true
+        _ = elapsed
         recorder?.stop()
         recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: AVAudioRecorderDelegate
+
+    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        endedUnexpectedly()
+    }
+
+    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
+        endedUnexpectedly()
+    }
+
+    private func endedUnexpectedly() {
+        DispatchQueue.main.async { [self] in
+            guard !stopping, !finished else { return }
+            _ = elapsed
+            finished = true
+            onUnexpectedStop?()
+        }
     }
 }
 
@@ -67,6 +109,8 @@ final class SyntheticWatchRecorder: WatchAudioRecording {
     private var framesWritten: AVAudioFramePosition = 0
     private var paused = false
     private let chunkSeconds = 0.1
+    private var finished = false
+    var onUnexpectedStop: (() -> Void)?
 
     var elapsed: TimeInterval { Double(framesWritten) / WatchAudioFormat.sampleRate }
 
@@ -80,7 +124,19 @@ final class SyntheticWatchRecorder: WatchAudioRecording {
     }
 
     func pause() { paused = true }
-    func resume() throws { paused = false }
+    func resume() throws {
+        guard !finished else { throw WatchRecorderError.alreadyFinished }
+        paused = false
+    }
+
+    /// Ends the recording as the system would (call ended it, disk full). Test hook; keeps the file.
+    func simulateUnexpectedStop() {
+        timer?.invalidate()
+        timer = nil
+        file = nil
+        finished = true
+        onUnexpectedStop?()
+    }
 
     func stop() {
         timer?.invalidate()

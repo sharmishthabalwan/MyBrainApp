@@ -41,6 +41,15 @@ struct WatchDraft: Codable, Equatable, Sendable {
     var version: Int
     var id: UUID
     var startedAt: Date
+    /// Set when the user tapped Save, before any file moves. If the app stops part-way through saving,
+    /// recovery finishes it as a normal save (not "recovered") with this time.
+    var saveRequestedAt: Date?
+}
+
+/// What one recovery pass did. Drafts that could not be finished stay on disk for the next launch.
+struct WatchRecoveryResult: Equatable, Sendable {
+    var recovered: [WatchRecording] = []
+    var failed: [UUID] = []
 }
 
 enum WatchStoreError: Error, Equatable {
@@ -64,6 +73,8 @@ final class WatchRecordingStore: @unchecked Sendable {
     let root: URL
     private let manager = FileManager.default
     private let lock = NSLock()
+    /// Drafts this process is still recording. Recovery never touches them.
+    private var activeDraftIDs = Set<UUID>()
 
     init(root: URL) {
         self.root = root
@@ -83,9 +94,30 @@ final class WatchRecordingStore: @unchecked Sendable {
     func beginDraft(id: UUID = UUID(), startedAt: Date = .now) throws -> WatchDraft {
         try locked {
             try prepare()
-            let draft = WatchDraft(version: WatchDraft.currentVersion, id: id, startedAt: startedAt)
-            try durableWrite(JSONEncoder.store.encode(draft), to: draftManifestURL(id))
+            let draft = WatchDraft(version: WatchDraft.currentVersion, id: id, startedAt: startedAt, saveRequestedAt: nil)
+            activeDraftIDs.insert(id)
+            do { try durableWrite(JSONEncoder.store.encode(draft), to: draftManifestURL(id)) } catch {
+                activeDraftIDs.remove(id)
+                throw error
+            }
             return draft
+        }
+    }
+
+    /// Marks a draft as no longer being recorded, so a later recovery pass may finish it.
+    func endRecording(_ id: UUID) {
+        lock.lock()
+        activeDraftIDs.remove(id)
+        lock.unlock()
+    }
+
+    /// Notes that the user tapped Save. Written before any file moves.
+    func markSaveRequested(_ id: UUID, at savedAt: Date) throws {
+        try locked {
+            guard var draft = try? JSONDecoder.store.decode(WatchDraft.self, from: Data(contentsOf: draftManifestURL(id))),
+                  draft.saveRequestedAt == nil else { return }
+            draft.saveRequestedAt = savedAt
+            try durableWrite(JSONEncoder.store.encode(draft), to: draftManifestURL(id))
         }
     }
 
@@ -96,7 +128,9 @@ final class WatchRecordingStore: @unchecked Sendable {
 
     /// Finishes a draft the user chose to Save.
     func saveDraft(_ id: UUID, savedAt: Date = .now) throws -> WatchRecording {
-        try locked {
+        endRecording(id)
+        try markSaveRequested(id, at: savedAt)
+        return try locked {
             if let existing = try? readSavedManifest(id) { return existing }
             guard manager.fileExists(atPath: draftManifestURL(id).path)
                     || manager.fileExists(atPath: draftAudioURL(id).path) else { throw WatchStoreError.draftNotFound }
@@ -107,6 +141,7 @@ final class WatchRecordingStore: @unchecked Sendable {
 
     /// Removes an unsaved draft after the user confirmed Discard. Refuses to touch saved recordings.
     func discardDraft(_ id: UUID) throws {
+        endRecording(id)
         try locked {
             if manager.fileExists(atPath: savedAudioURL(id).path) || manager.fileExists(atPath: savedManifestURL(id).path) {
                 throw WatchStoreError.alreadySaved
@@ -117,10 +152,12 @@ final class WatchRecordingStore: @unchecked Sendable {
         }
     }
 
-    /// Turns every unfinished draft into a saved recording. Call at launch before recording starts.
-    /// Drafts that never produced any audio bytes have nothing to keep and are cleared.
+    /// Turns every unfinished draft into a saved recording. Call at launch.
+    /// Skips any draft this process is still recording. Drafts that never produced any audio bytes have
+    /// nothing to keep and are cleared. A saved recording whose manifest is damaged gets a rebuilt one;
+    /// the damaged file is set aside, never deleted. One draft failing does not stop the others.
     @discardableResult
-    func recoverDrafts(savedAt: Date = .now) throws -> [WatchRecording] {
+    func recoverDrafts(savedAt: Date = .now) throws -> WatchRecoveryResult {
         try locked {
             try prepare()
             var ids = Set<UUID>()
@@ -129,13 +166,18 @@ final class WatchRecordingStore: @unchecked Sendable {
             }
             for url in try contents(savedDirectory) where url.pathExtension == WatchAudioFormat.fileExtension {
                 if let id = recordingID(url, extensions: [WatchAudioFormat.fileExtension]),
-                   !manager.fileExists(atPath: savedManifestURL(id).path) { ids.insert(id) }
+                   !manager.fileExists(atPath: savedManifestURL(id).path) || savedManifestIsDamaged(id) { ids.insert(id) }
             }
-            var recovered: [WatchRecording] = []
-            for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
-                if let recording = try finalize(id, savedAt: savedAt, recovered: true) { recovered.append(recording) }
+            var result = WatchRecoveryResult()
+            for id in ids.subtracting(activeDraftIDs).sorted(by: { $0.uuidString < $1.uuidString }) {
+                do {
+                    if let recording = try finalize(id, savedAt: savedAt, recovered: true) { result.recovered.append(recording) }
+                } catch {
+                    result.failed.append(id) // Files stay where they are; the next launch tries again.
+                }
             }
-            return recovered.sorted { $0.startedAt < $1.startedAt }
+            result.recovered.sort { $0.startedAt < $1.startedAt }
+            return result
         }
     }
 
@@ -218,18 +260,20 @@ final class WatchRecordingStore: @unchecked Sendable {
         }
 
         let startedAt = draft?.startedAt ?? creationDate(savedAudio) ?? savedAt
+        let userSavedAt = draft?.saveRequestedAt
         let recording = WatchRecording(
             version: WatchRecording.currentVersion,
             id: id,
             startedAt: startedAt,
-            savedAt: savedAt,
+            savedAt: userSavedAt ?? savedAt,
             duration: (try? CAFFile.inspect(savedAudio).duration) ?? 0,
             byteCount: try fileSize(savedAudio),
             sha256: try Self.sha256(of: savedAudio),
             fileName: savedAudio.lastPathComponent,
             audioFormat: WatchAudioFormat.identifier,
-            recovered: recovered
+            recovered: recovered && userSavedAt == nil
         )
+        try setAsideDamagedManifest(id)
         try durableWrite(JSONEncoder.store.encode(recording), to: savedManifestURL(id))
         try removeIfPresent(draftManifestURL(id))
         syncDirectory(draftsDirectory)
@@ -249,6 +293,22 @@ final class WatchRecordingStore: @unchecked Sendable {
             throw WatchStoreError.unreadableManifest
         }
         return recording
+    }
+
+    /// True only when the manifest could be read but is not a valid recording (never for a read failure).
+    private func savedManifestIsDamaged(_ id: UUID) -> Bool {
+        let url = savedManifestURL(id)
+        guard manager.fileExists(atPath: url.path), (try? Data(contentsOf: url)) != nil else { return false }
+        return (try? readSavedManifest(id)) == nil
+    }
+
+    /// Keeps a damaged manifest beside the audio under another name, so a rebuilt one can take its place.
+    private func setAsideDamagedManifest(_ id: UUID) throws {
+        guard savedManifestIsDamaged(id) else { return }
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        let aside = savedDirectory.appendingPathComponent("\(id.uuidString).json.damaged-\(stamp)")
+        guard rename(savedManifestURL(id).path, aside.path) == 0 else { throw posixError() }
+        syncDirectory(savedDirectory)
     }
 
     private func recordingID(_ url: URL, extensions: Set<String>) -> UUID? {

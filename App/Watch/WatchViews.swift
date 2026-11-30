@@ -62,13 +62,15 @@ struct WatchRecordingControls: View {
     @State private var confirmingDiscard = false
 
     var body: some View {
+        // Scrolls only when a message needs the extra room.
+        ScrollView {
         VStack(spacing: 8) {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 Text(Duration.seconds(model.elapsed).formatted(.time(pattern: .minuteSecond)))
                     .font(.system(size: 34, weight: .semibold).monospacedDigit())
                     .accessibilityIdentifier("watch.elapsed")
             }
-            Text(paused ? "Paused" : "Recording")
+            Text(model.recorderStopped ? "Stopped" : paused ? "Paused" : "Recording")
                 .font(.footnote)
                 .foregroundStyle(paused ? Color.secondary : Color.red)
                 .accessibilityIdentifier("watch.status")
@@ -80,11 +82,13 @@ struct WatchRecordingControls: View {
                 .accessibilityLabel("Discard recording")
                 .accessibilityIdentifier("watch.discard")
 
-                Button(action: model.togglePause) {
-                    Image(systemName: paused ? "record.circle" : "pause.fill")
+                if !model.recorderStopped {
+                    Button(action: model.togglePause) {
+                        Image(systemName: paused ? "record.circle" : "pause.fill")
+                    }
+                    .accessibilityLabel(paused ? "Resume" : "Pause")
+                    .accessibilityIdentifier(paused ? "watch.resume" : "watch.pause")
                 }
-                .accessibilityLabel(paused ? "Resume" : "Pause")
-                .accessibilityIdentifier(paused ? "watch.resume" : "watch.pause")
             }
 
             Button(action: model.save) {
@@ -93,6 +97,15 @@ struct WatchRecordingControls: View {
             .buttonStyle(.borderedProminent)
             .tint(.green)
             .accessibilityIdentifier("watch.save")
+
+            if let message = model.message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("watch.message")
+            }
+        }
         }
         .confirmationDialog("Discard this recording?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Discard", role: .destructive, action: model.discard)

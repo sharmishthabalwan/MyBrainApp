@@ -14,12 +14,17 @@ final class WatchRecordingModel: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var saved: [WatchRecording] = []
     @Published var message: String?
+    /// The recorder ended on its own (system or full storage). Resume is not offered; Save keeps the audio.
+    @Published private(set) var recorderStopped = false
 
     let store: WatchRecordingStore
     private let makeRecorder: () -> WatchAudioRecording
     private let usesMicrophone: Bool
     private var recorder: WatchAudioRecording?
     private var interruptionObserver: NSObjectProtocol?
+    private var launchStarted = false
+    /// Test hook: a synthetic recorder ends by itself after this many seconds.
+    var simulatedStopAfter: TimeInterval?
 
     init(store: WatchRecordingStore, usesMicrophone: Bool, makeRecorder: @escaping () -> WatchAudioRecording) {
         self.store = store
@@ -43,24 +48,41 @@ final class WatchRecordingModel: ObservableObject {
             root = root.deletingLastPathComponent().appendingPathComponent("WatchRecordings-\(name)", isDirectory: true)
         }
         let synthetic = arguments.contains("-JotWatchSyntheticAudio")
-        return WatchRecordingModel(store: WatchRecordingStore(root: root), usesMicrophone: !synthetic) {
+        let model = WatchRecordingModel(store: WatchRecordingStore(root: root), usesMicrophone: !synthetic) {
             synthetic ? SyntheticWatchRecorder() as WatchAudioRecording : MicrophoneWatchRecorder()
         }
+        if synthetic, let index = arguments.firstIndex(of: "-JotWatchSimulateRecorderStopAfter"),
+           index + 1 < arguments.count, let seconds = TimeInterval(arguments[index + 1]) {
+            model.simulatedStopAfter = seconds
+        }
+        return model
     }
 
     var elapsed: TimeInterval { recorder?.elapsed ?? 0 }
 
-    /// Rescues unfinished drafts, then loads the waiting list. Call once at launch.
-    func launch() {
-        do {
-            let rescued = try store.recoverDrafts()
-            if !rescued.isEmpty {
-                message = rescued.count == 1 ? "Recovered 1 unfinished recording." : "Recovered \(rescued.count) unfinished recordings."
+    /// Rescues unfinished drafts, then loads the waiting list. Runs once per process, off the main thread.
+    /// The store never touches a draft that is being recorded, so a Record tap before this finishes is safe.
+    func launch() async {
+        guard !launchStarted else { return }
+        launchStarted = true
+        let store = store
+        let outcome = await Task.detached(priority: .userInitiated) { () -> (Result<WatchRecoveryResult, Error>, [WatchRecording]?) in
+            let result = Result { try store.recoverDrafts() }
+            return (result, try? store.savedRecordings())
+        }.value
+        switch outcome.0 {
+        case let .success(result):
+            var parts: [String] = []
+            let count = result.recovered.count
+            if count > 0 { parts.append(count == 1 ? "Recovered 1 unfinished recording." : "Recovered \(count) unfinished recordings.") }
+            if !result.failed.isEmpty {
+                parts.append("\(result.failed.count) could not be finished yet. Their files were kept.")
             }
-        } catch {
+            if !parts.isEmpty { message = parts.joined(separator: " ") }
+        case .failure:
             message = "Some unfinished recordings could not be checked. Their files were kept."
         }
-        reload()
+        if let saved = outcome.1 { self.saved = saved }
     }
 
     func record() {
@@ -79,12 +101,13 @@ final class WatchRecordingModel: ObservableObject {
     }
 
     func togglePause() {
-        guard case let .recording(id, paused) = phase, let recorder else { return }
+        guard case let .recording(id, paused) = phase, let recorder, !recorderStopped else { return }
         if paused {
             do {
                 try recorder.resume()
                 phase = .recording(id: id, paused: false)
             } catch {
+                recorderStopped = true
                 message = "Could not resume. Save keeps what was recorded."
             }
         } else {
@@ -97,16 +120,20 @@ final class WatchRecordingModel: ObservableObject {
         guard case let .recording(id, _) = phase else { return }
         recorder?.stop()
         recorder = nil
+        recorderStopped = false
         phase = .saving
-        do {
-            _ = try store.saveDraft(id)
-            message = nil
-        } catch {
-            // The draft stays on disk and is recovered at next launch.
-            message = "Saving did not finish. The audio was kept and will be recovered."
+        let store = store
+        Task {
+            // Checksum and disk syncs run off the main thread.
+            let outcome = await Task.detached(priority: .userInitiated) { () -> (Bool, [WatchRecording]?) in
+                let ok = (try? store.saveDraft(id)) != nil
+                return (ok, try? store.savedRecordings())
+            }.value
+            // On failure the draft stays on disk and is recovered at next launch.
+            message = outcome.0 ? nil : "Saving did not finish. The audio was kept and will be recovered."
+            if let saved = outcome.1 { self.saved = saved }
+            phase = .idle
         }
-        phase = .idle
-        reload()
     }
 
     /// Only for the unsaved recording in progress, after the user confirmed.
@@ -114,6 +141,7 @@ final class WatchRecordingModel: ObservableObject {
         guard case let .recording(id, _) = phase else { return }
         recorder?.stop()
         recorder = nil
+        recorderStopped = false
         do { try store.discardDraft(id) } catch { message = "Could not discard. The audio was kept." }
         phase = .idle
         reload()
@@ -123,6 +151,7 @@ final class WatchRecordingModel: ObservableObject {
         do {
             let draft = try store.beginDraft()
             let recorder = makeRecorder()
+            recorder.onUnexpectedStop = { [weak self] in self?.recorderEnded() }
             do {
                 try recorder.start(writingTo: store.draftAudioURL(draft.id))
             } catch {
@@ -131,10 +160,25 @@ final class WatchRecordingModel: ObservableObject {
             }
             self.recorder = recorder
             message = nil
+            recorderStopped = false
             phase = .recording(id: draft.id, paused: false)
+            if let seconds = simulatedStopAfter, let synthetic = recorder as? SyntheticWatchRecorder {
+                Task { @MainActor [weak synthetic] in
+                    try? await Task.sleep(for: .seconds(seconds))
+                    synthetic?.simulateUnexpectedStop()
+                }
+            }
         } catch {
             message = "Recording could not start."
         }
+    }
+
+    /// The recorder ended on its own. Nothing is deleted: the screen says so and Save keeps the audio.
+    private func recorderEnded() {
+        guard case let .recording(id, _) = phase else { return }
+        recorderStopped = true
+        phase = .recording(id: id, paused: true)
+        message = "Recording stopped by the Watch. Save keeps what was recorded."
     }
 
     private func interrupted() {

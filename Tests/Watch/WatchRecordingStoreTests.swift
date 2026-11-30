@@ -46,7 +46,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         let second = try saveTone(seconds: 1.0, startedAt: Date(timeIntervalSince1970: 200))
 
         let relaunched = WatchRecordingStore(root: root)
-        XCTAssertEqual(try relaunched.recoverDrafts(), [])
+        XCTAssertEqual(try relaunched.recoverDrafts().recovered, [])
         XCTAssertEqual(try relaunched.savedRecordings(), [second, first], "newest first")
     }
 
@@ -114,7 +114,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         recorder.stop()
         try snapshot.write(to: store.draftAudioURL(draft.id))
 
-        let recovered = try WatchRecordingStore(root: root).recoverDrafts()
+        let recovered = try WatchRecordingStore(root: root).recoverDrafts().recovered
 
         XCTAssertEqual(recovered.count, 1)
         let recording = try XCTUnwrap(recovered.first)
@@ -135,7 +135,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         try FileManager.default.moveItem(at: store.draftAudioURL(draft.id), to: store.savedAudioURL(draft.id))
         XCTAssertEqual(try store.savedRecordings(), [])
 
-        let recovered = try WatchRecordingStore(root: root).recoverDrafts()
+        let recovered = try WatchRecordingStore(root: root).recoverDrafts().recovered
 
         XCTAssertEqual(recovered.map(\.id), [draft.id])
         XCTAssertEqual(recovered.first?.startedAt, started)
@@ -149,7 +149,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: store.draftsDirectory, withIntermediateDirectories: true)
         try writeTone(seconds: 0.4, to: store.draftAudioURL(id))
 
-        let recovered = try store.recoverDrafts()
+        let recovered = try store.recoverDrafts().recovered
 
         XCTAssertEqual(recovered.map(\.id), [id])
         XCTAssertTrue(recovered[0].recovered)
@@ -160,7 +160,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         let draft = try store.beginDraft()
         try Data("not audio at all".utf8).write(to: store.draftAudioURL(draft.id))
 
-        let recovered = try store.recoverDrafts()
+        let recovered = try relaunchedStore().recoverDrafts().recovered
 
         XCTAssertEqual(recovered.map(\.id), [draft.id])
         XCTAssertEqual(recovered[0].duration, 0)
@@ -169,7 +169,7 @@ final class WatchRecordingStoreTests: XCTestCase {
 
     func testDraftThatNeverProducedAudioLeavesNothingBehind() throws {
         let draft = try store.beginDraft()
-        XCTAssertEqual(try store.recoverDrafts(), [])
+        XCTAssertEqual(try relaunchedStore().recoverDrafts().recovered, [])
         XCTAssertEqual(try store.savedRecordings(), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.draftAudioURL(draft.id).path))
         XCTAssertEqual(try draftFiles(), [])
@@ -178,9 +178,88 @@ final class WatchRecordingStoreTests: XCTestCase {
     func testRecoveryIsRepeatableAndDoesNotDuplicate() throws {
         let draft = try store.beginDraft()
         try writeTone(seconds: 0.2, to: store.draftAudioURL(draft.id))
-        XCTAssertEqual(try store.recoverDrafts().count, 1)
-        XCTAssertEqual(try store.recoverDrafts().count, 0)
+        let relaunched = relaunchedStore()
+        XCTAssertEqual(try relaunched.recoverDrafts().recovered.count, 1)
+        XCTAssertEqual(try relaunched.recoverDrafts().recovered.count, 0)
         XCTAssertEqual(try store.savedRecordings().count, 1)
+    }
+
+    // MARK: Recovery while recording
+
+    func testRecoveryLeavesTheRecordingInProgressAlone() throws {
+        let draft = try store.beginDraft()
+        let recorder = SyntheticWatchRecorder()
+        try recorder.start(writingTo: store.draftAudioURL(draft.id))
+        recorder.write(seconds: 0.5)
+
+        XCTAssertEqual(try store.recoverDrafts(), WatchRecoveryResult(), "a live draft is not touched")
+        XCTAssertEqual(try store.savedRecordings(), [])
+
+        recorder.write(seconds: 0.5)
+        recorder.stop()
+        let saved = try store.saveDraft(draft.id)
+
+        XCTAssertFalse(saved.recovered)
+        XCTAssertEqual(saved.duration, 1.0, accuracy: 0.001)
+        XCTAssertNoThrow(try store.verify(saved))
+    }
+
+    func testOneFailingDraftDoesNotStopTheOthers() throws {
+        let good = UUID()
+        let bad = UUID()
+        try FileManager.default.createDirectory(at: store.draftsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: store.savedDirectory, withIntermediateDirectories: true)
+        try writeTone(seconds: 0.3, to: store.draftAudioURL(good))
+        try writeTone(seconds: 0.3, to: store.draftAudioURL(bad))
+        // Something already occupies the bad draft's saved name, so moving it fails.
+        try FileManager.default.createDirectory(at: store.savedAudioURL(bad), withIntermediateDirectories: true)
+
+        let result = try store.recoverDrafts()
+
+        XCTAssertEqual(result.recovered.map(\.id), [good])
+        XCTAssertEqual(result.failed, [bad])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.draftAudioURL(bad).path), "failed draft is kept")
+    }
+
+    func testSaveCutOffAfterTheTapIsFinishedAsANormalSave() throws {
+        let draft = try store.beginDraft()
+        try writeTone(seconds: 0.5, to: store.draftAudioURL(draft.id))
+        let tapped = Date(timeIntervalSince1970: 1_800_001_000)
+        // The app stopped after the Save tap was noted and the audio moved, before the manifest was written.
+        store.endRecording(draft.id)
+        try store.markSaveRequested(draft.id, at: tapped)
+        try FileManager.default.moveItem(at: store.draftAudioURL(draft.id), to: store.savedAudioURL(draft.id))
+
+        let recovered = try relaunchedStore().recoverDrafts().recovered
+
+        XCTAssertEqual(recovered.map(\.id), [draft.id])
+        XCTAssertFalse(recovered[0].recovered)
+        XCTAssertEqual(recovered[0].savedAt, tapped)
+    }
+
+    func testDamagedManifestIsRebuiltAndKeptAside() throws {
+        let saved = try saveTone(seconds: 0.4)
+        let manifest = store.savedDirectory.appendingPathComponent("\(saved.id.uuidString).json")
+        try Data("{ not json".utf8).write(to: manifest)
+        XCTAssertEqual(try store.savedRecordings(), [])
+
+        let recovered = try relaunchedStore().recoverDrafts().recovered
+
+        XCTAssertEqual(recovered.map(\.id), [saved.id])
+        XCTAssertEqual(recovered[0].sha256, saved.sha256)
+        XCTAssertEqual(try store.savedRecordings().map(\.id), [saved.id])
+        let names = try FileManager.default.contentsOfDirectory(atPath: store.savedDirectory.path)
+        XCTAssertEqual(names.filter { $0.hasPrefix("\(saved.id.uuidString).json.damaged-") }.count, 1, "damaged manifest kept")
+    }
+
+    func testRepairLeavesAHealthyFileUnchanged() throws {
+        let url = root.appendingPathComponent("healthy.caf")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try writeTone(seconds: 0.8, to: url)
+        let before = try Data(contentsOf: url)
+
+        XCTAssertFalse(try CAFFile.repairIfNeeded(url))
+        XCTAssertEqual(try Data(contentsOf: url), before)
     }
 
     // MARK: Discard
@@ -233,7 +312,7 @@ final class WatchRecordingStoreTests: XCTestCase {
         try handle.write(contentsOf: Data([0x01])) // half a frame, as if cut off mid-write
         try handle.close()
 
-        let recovered = try WatchRecordingStore(root: root).recoverDrafts()
+        let recovered = try WatchRecordingStore(root: root).recoverDrafts().recovered
 
         XCTAssertEqual(recovered.count, 1, file: file, line: line)
         let recording = try XCTUnwrap(recovered.first)
@@ -243,6 +322,9 @@ final class WatchRecordingStoreTests: XCTestCase {
         XCTAssertEqual(try AVAudioFile(forReading: store.savedAudioURL(recording.id)).length, 20_000, file: file, line: line)
         XCTAssertEqual(try draftFiles(), [], file: file, line: line)
     }
+
+    /// A new store on the same folder: what the app sees after a relaunch.
+    private func relaunchedStore() -> WatchRecordingStore { WatchRecordingStore(root: root) }
 
     private func saveTone(seconds: Double, startedAt: Date = .now) throws -> WatchRecording {
         let draft = try store.beginDraft(startedAt: startedAt)

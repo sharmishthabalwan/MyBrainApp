@@ -7,7 +7,7 @@ struct JotWatchApp: App {
     var body: some Scene {
         WindowGroup {
             WatchHomeView(model: model)
-                .task { model.launch() }
+                .task { await model.launch() }
         }
     }
 }

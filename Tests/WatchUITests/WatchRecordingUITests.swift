@@ -9,9 +9,9 @@ final class WatchRecordingUITests: XCTestCase {
         storeName = "UITest\(UUID().uuidString.prefix(8))"
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-JotWatchSyntheticAudio", "-JotWatchStoreName", storeName]
+        app.launchArguments = ["-JotWatchSyntheticAudio", "-JotWatchStoreName", storeName] + extra
         app.launch()
         return app
     }
@@ -43,13 +43,13 @@ final class WatchRecordingUITests: XCTestCase {
 
         app.buttons["watch.save"].tap()
         XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1")
+        waitForCount(app, "1")
         snapshot(app, "5 Saved")
 
         app.terminate()
         app = launch()
         XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1", "saved recording is still there after relaunch")
+        waitForCount(app, "1") // saved recording is still there after relaunch
         snapshot(app, "6 After relaunch")
 
         app.buttons["watch.waiting"].tap()
@@ -69,12 +69,34 @@ final class WatchRecordingUITests: XCTestCase {
 
         app = launch()
         XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1")
+        waitForCount(app, "1")
+        XCTAssertTrue(app.staticTexts["watch.message"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["watch.message"].label.contains("Recovered 1"))
         snapshot(app, "8 Recovered after app exit")
         app.buttons["watch.waiting"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["watch.waiting.row"].waitForExistence(timeout: 5))
         snapshot(app, "9 Recovered recording in list")
+    }
+
+    func testRecorderStoppingByItselfIsShownAndSaveKeepsTheAudio() throws {
+        let app = launch(["-JotWatchSimulateRecorderStopAfter", "2"])
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        app.buttons["watch.record"].tap()
+        XCTAssertTrue(app.buttons["watch.pause"].waitForExistence(timeout: 5))
+
+        let status = app.staticTexts["watch.status"]
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Stopped", timeout: 15))
+        XCTAssertFalse(app.buttons["watch.pause"].exists)
+        XCTAssertFalse(app.buttons["watch.resume"].exists, "Resume is not offered after the recorder ended")
+        XCTAssertTrue(app.staticTexts["watch.message"].label.contains("Save keeps"))
+        let stoppedAt = app.staticTexts["watch.elapsed"].label
+        sleep(2)
+        XCTAssertEqual(app.staticTexts["watch.elapsed"].label, stoppedAt, "the timer stops")
+        snapshot(app, "11 Recorder stopped")
+
+        app.buttons["watch.save"].tap()
+        XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
+        waitForCount(app, "1")
     }
 
     func testDiscardNeedsConfirmationAndKeepsSavedRecordings() throws {
@@ -108,5 +130,10 @@ final class WatchRecordingUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private func waitForCount(_ app: XCUIApplication, _ value: String, file: StaticString = #filePath, line: UInt = #line) {
+        let count = app.staticTexts["watch.waiting.count"]
+        XCTAssertTrue(count.wait(for: \.label, toEqual: value, timeout: 10), "waiting count is \(count.label)", file: file, line: line)
     }
 }
