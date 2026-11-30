@@ -2,6 +2,15 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 30 November 2026 · testing does not gate execution
+
+Decided by the owner in the Architect session, answering "May pull requests merge on my review and your OK, with your phone testing afterwards?" with "Yes, test after merge":
+
+- Pull requests may merge after the Architect session's review and the owner's OK. The owner's phone testing happens afterwards, in their night and morning test slots, and findings become follow-up fixes. Nothing merges without the owner's say-so.
+- Milestone briefs must not wait on a merge or on the owner's testing; sessions build on in-flight branches and reconcile later.
+- Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
+- Each pull request carries a short owner test script.
+
 ## 29 November 2026 · first iPhone run
 
 Decided by the owner while testing Jot on a real iPhone for the first time:
