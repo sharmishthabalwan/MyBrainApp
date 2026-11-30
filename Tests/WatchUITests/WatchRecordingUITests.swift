@@ -89,16 +89,16 @@ final class WatchRecordingUITests: XCTestCase {
         app.buttons["watch.record"].tap()
         XCTAssertTrue(app.buttons["watch.discard"].waitForExistence(timeout: 5))
         app.buttons["watch.discard"].tap()
-        let confirm = app.buttons["Discard"].firstMatch
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Discard'")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         snapshot(app, "10 Discard confirmation")
-        // Cancelling keeps recording.
-        app.buttons["Keep recording"].tap()
+        // Cancelling (watchOS shows it as the close button) keeps recording.
+        app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["watch.save"].waitForExistence(timeout: 5))
 
         app.buttons["watch.discard"].tap()
-        XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Discard"].firstMatch.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.buttons["watch.record"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["watch.waiting.count"].label, "1", "discard removed only the unsaved take")
     }

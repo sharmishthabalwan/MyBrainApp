@@ -24,7 +24,7 @@ Record what happens at each step: Passed, Failed (with what you saw), or Not tes
 | 5 | Start a recording, then lower your wrist for 30 seconds while speaking; raise it and tap Save | Timer kept counting while the wrist was down; saved duration includes that time. **Key unknown** |
 | 6 | Start a recording, press the Digital Crown to go to the watch face, speak for 30 seconds, reopen Jot, tap Save | Recording continued in the background. **Key unknown** |
 | 7 | Turn on Airplane Mode on the iPhone (or leave the iPhone at home) and do one short recording on the Watch | Recording and Save work exactly as before |
-| 8 | Start a recording, tap the bin, choose Keep recording; then tap the bin again and Discard | First time the recording continues; second time it is gone and the count does not change |
+| 8 | Start a recording, tap the bin, then the ✕ at the top left; then tap the bin again and Discard | After ✕ the recording continues; after Discard it is gone and the count does not change |
 | 9 | Start a recording, then force-quit Jot (press the side button, swipe Jot away) without saving. Reopen Jot | "Recovered 1 unfinished recording" and the count went up by one |
 | 10 | Close and reopen Jot | Saved recordings are all still listed |
 
