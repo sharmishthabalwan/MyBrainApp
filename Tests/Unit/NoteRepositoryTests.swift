@@ -574,4 +574,82 @@ final class ModelV7Tests: XCTestCase {
         XCTAssertEqual(snapshot.notes.first { $0.id == hidden.id }?.deletedAt, Date(timeIntervalSinceReferenceDate: 790_000_000))
         try await repo.close()
     }
+
+    /// One rule for hidden notes: screens leave them out, changes are refused, and files stay referenced.
+    func testHiddenNoteRuleCoversAreasTranscriptsRecoveryAndStrayAudio() async throws {
+        let root = try root(), url = root.appendingPathComponent("Library.sqlite")
+        var repo = try await NoteRepository.open(at: url)
+        let asset = try await Self.recording(repo.audioVault)
+        let voice = try await repo.saveRecording(asset, title: "Hidden voice")
+        let kept = try await repo.save(id: UUID(), title: "Kept", content: "Words", expectedRevision: nil)
+        let catalog = try await repo.areaPersistence.load(legacy: nil)
+        let areaID = try XCTUnwrap(catalog.areas.first?.id)
+        _ = try await repo.areaPersistence.assign(noteID: voice.id, areaIDs: [areaID])
+        _ = try await repo.areaPersistence.assign(noteID: kept.id, areaIDs: [areaID])
+        try await repo.close()
+        try await setDeleted(root, id: voice.id, at: Date(timeIntervalSinceReferenceDate: 790_000_000))
+
+        repo = try await NoteRepository.open(at: url)
+        // Areas: the hidden note is not listed as a member and cannot be filed.
+        let reloaded = try await repo.areaPersistence.load(legacy: nil)
+        XCTAssertNil(reloaded.memberships[voice.id])
+        XCTAssertEqual(reloaded.memberships[kept.id], [areaID])
+        do { _ = try await repo.areaPersistence.assign(noteID: voice.id, areaIDs: []); XCTFail("Filed a hidden note") }
+        catch { guard case AreaStoreError.invalidArea = error else { return XCTFail("\(error)") } }
+        // Transcription cannot start for it.
+        do {
+            _ = try await repo.transcriptPersistence.begin(asset: asset, locale: "en-IN", engine: "fixture.generated", runtimeVersion: "test-1")
+            XCTFail("Started a transcription")
+        } catch { XCTAssertEqual(error as? NoteStoreError, .missingNote) }
+        // Recovery and the stray-audio check still count its recording, and the file is untouched.
+        let draft = AudioDraft(id: asset.id, noteID: voice.id, createdAt: asset.createdAt, title: "", asset: asset, published: true)
+        let committed = try await repo.recordingIsCommitted(draft)
+        XCTAssertTrue(committed)
+        let referenced = try await repo.referencedAudioIDs()
+        XCTAssertEqual(referenced, [asset.id])
+        let stray = try await repo.audioVault.hasUnreferencedFiles(knownIDs: referenced)
+        XCTAssertFalse(stray)
+        _ = try await repo.audioVault.verifiedURL(asset)
+        // A different recording claimed for an existing note is still a conflict, never "not saved yet",
+        // so a recovery draft for it cannot be discarded.
+        let other = AudioDraft(id: UUID(), noteID: kept.id, createdAt: asset.createdAt, title: "", asset: nil, published: false)
+        do { _ = try await repo.recordingIsCommitted(other); XCTFail("Treated as unsaved") }
+        catch { XCTAssertEqual(error as? NoteStoreError, .conflict) }
+        try await repo.close()
+    }
+
+    /// One note row without an update time must not stop the library opening.
+    func testFillingTextEditTimeSkipsRowsWithoutAnUpdateTime() async throws {
+        let root = try root(), url = root.appendingPathComponent("Library.sqlite")
+        let createdOnly = UUID(), noDates = UUID(), normal = UUID()
+        let created = Date(timeIntervalSinceReferenceDate: 780_000_000)
+        let updated = Date(timeIntervalSinceReferenceDate: 781_000_000)
+        let old = try await container(root, version: 6)
+        try await old.context.perform {
+            for (id, createdAt, updatedAt) in [(createdOnly, created as Date?, nil as Date?), (noDates, nil, nil), (normal, created, updated)] {
+                let row = NSEntityDescription.insertNewObject(forEntityName: "StoredNote", into: old.context)
+                let fields: [String: Any?] = ["id": id, "title": "T", "content": "Body", "capturedText": "Body", "sourceURLsJSON": "[]",
+                    "createdAt": createdAt, "updatedAt": updatedAt, "captureMethod": "text", "sourcePlatform": "iOS",
+                    "revision": Int64(1), "schemaVersion": Int64(1)]
+                for (key, value) in fields { row.setValue(value, forKey: key) }
+            }
+            try old.context.save()
+        }
+        try await close(old)
+
+        let repo = try await NoteRepository.open(at: url)
+        try await repo.close()
+        let current = try await container(root, version: 7)
+        let filled: [UUID: Date?] = try await current.context.perform {
+            let rows = try current.context.fetch(NSFetchRequest<NSManagedObject>(entityName: "StoredNote"))
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.value(forKey: "id") as! UUID, $0.value(forKey: "textEditedAt") as? Date) })
+        }
+        try await close(current)
+        XCTAssertEqual(filled[createdOnly], created)
+        XCTAssertEqual(filled[noDates], .some(nil))
+        XCTAssertEqual(filled[normal], updated)
+        // Opening again is still fine and changes nothing.
+        let again = try await NoteRepository.open(at: url)
+        try await again.close()
+    }
 }

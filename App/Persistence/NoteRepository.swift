@@ -88,6 +88,18 @@ final class NoteRepository {
         }
     }
 
+    // One rule for the deletion marker (`deletedAt`), applied through `visible` and `isHidden`:
+    // - What the screens show (library, search, Area members, media lists) leaves hidden notes out.
+    // - Changes (text, pin, Areas, recordings, media, starting a transcription) are refused for them.
+    // - Everything about files and integrity (recovery drafts, the stray-audio check, backups)
+    //   treats a hidden note as fully present, so nothing ever removes or orphans its audio.
+
+    /// True when a `StoredNote` row carries a deletion marker.
+    nonisolated static func isHidden(_ note: NSManagedObject) -> Bool {
+        // Older model versions (opened only by migration tests) have no such field.
+        note.entity.attributesByName["deletedAt"] != nil && note.value(forKey: "deletedAt") != nil
+    }
+
     /// Notes with a deletion marker are left out of every read the screens use.
     nonisolated static func visible(_ predicate: NSPredicate?) -> NSPredicate {
         let live = NSPredicate(format: "deletedAt == nil")
@@ -96,7 +108,10 @@ final class NoteRepository {
     }
 
     /// Model version 7 adds `textEditedAt`. Automatic migration leaves it empty, so the first open
-    /// copies each note's own `updatedAt` into it. Runs only where the field is empty; changes nothing else.
+    /// copies each note's own `updatedAt` into it (or `createdAt` if `updatedAt` is missing).
+    /// Runs only where the field is empty; changes nothing else. A row with neither date is left
+    /// empty so one bad row cannot stop the library opening; reading it still fails for that note
+    /// exactly as it did before version 7.
     private func fillMissingTextEditTimes() async throws {
         let context = context
         try await context.perform {
@@ -104,8 +119,9 @@ final class NoteRepository {
                 let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
                 request.predicate = NSPredicate(format: "textEditedAt == nil")
                 for object in try context.fetch(request) {
-                    guard let updated = object.value(forKey: "updatedAt") as? Date else { throw NoteStoreError.invalidData }
-                    object.setValue(updated, forKey: "textEditedAt")
+                    let fallback = object.value(forKey: "updatedAt") as? Date ?? object.value(forKey: "createdAt") as? Date
+                    guard let fallback else { continue }
+                    object.setValue(fallback, forKey: "textEditedAt")
                 }
                 if context.hasChanges { try context.save() }
             } catch {
@@ -125,7 +141,7 @@ final class NoteRepository {
                 request.fetchLimit = 2
                 let matches = try context.fetch(request)
                 guard matches.count <= 1 else { throw NoteStoreError.invalidData }
-                guard let object = matches.first, object.value(forKey: "deletedAt") == nil else { throw NoteStoreError.missingNote }
+                guard let object = matches.first, !Self.isHidden(object) else { throw NoteStoreError.missingNote }
                 let current = try Self.snapshot(object)
                 if current.isPinned == isPinned { return current }
                 object.setValue(isPinned, forKey: "isPinned")
@@ -156,7 +172,7 @@ final class NoteRepository {
                 let object: NSManagedObject
                 let now = Date()
                 if let existing = matches.first {
-                    guard existing.value(forKey: "deletedAt") == nil else { throw NoteStoreError.missingNote }
+                    guard !Self.isHidden(existing) else { throw NoteStoreError.missingNote }
                     let current = try Self.snapshot(existing)
                     guard let expectedRevision else {
                         // Retry after a completed create must not insert a duplicate or overwrite it.
@@ -283,10 +299,27 @@ final class NoteRepository {
             guard matches.count <= 1 else { throw NoteStoreError.invalidData }
             guard let object = matches.first else { return false }
             let note = try Self.snapshot(object)
-            // A draft may be a further recording for an existing note: not committed until it is listed.
-            guard let saved = note.recordings.first(where: { $0.id == draft.id }) else { return false }
-            guard saved == draft.asset else { throw NoteStoreError.conflict }
+            // Same as version 6: if the note exists, it must list this exact recording, otherwise the
+            // draft needs review (conflict), so it can never be discarded as "not yet saved".
+            // Hidden notes count as present here.
+            guard let saved = note.recordings.first(where: { $0.id == draft.id }), saved == draft.asset else {
+                throw NoteStoreError.conflict
+            }
             return true
+        }
+    }
+
+    /// Ids of every saved recording, including those of hidden notes, for the stray-audio check.
+    func referencedAudioIDs() async throws -> Set<UUID> {
+        let context = context
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "AudioAsset")
+            var ids = Set<UUID>()
+            for row in try context.fetch(request) {
+                guard let id = row.value(forKey: "id") as? UUID else { throw NoteStoreError.invalidData }
+                ids.insert(id)
+            }
+            return ids
         }
     }
 
@@ -375,7 +408,7 @@ final class NoteRepository {
                 request.fetchLimit = 2
                 let matches = try context.fetch(request)
                 guard matches.count <= 1 else { throw NoteStoreError.invalidData }
-                guard let object = matches.first, object.value(forKey: "deletedAt") == nil else { throw NoteStoreError.missingNote }
+                guard let object = matches.first, !Self.isHidden(object) else { throw NoteStoreError.missingNote }
                 guard try change(object, context) else { return try Self.snapshot(object) }
                 object.setValue(Date(), forKey: "updatedAt")
                 let note = try Self.snapshot(object)
