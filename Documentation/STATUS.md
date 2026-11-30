@@ -7,20 +7,50 @@ Updated 30 November 2026. This is the one page to read for where things stand. U
 - **Project folder:** `~/Developer/Jot`
 - **GitHub:** [sharmishthabalwan/MyBrainApp](https://github.com/sharmishthabalwan/MyBrainApp), public. `main` holds everything listed under "In the app" and "Built but not connected".
 - **Toolchain last used:** Xcode 27.2, iOS 27.2 Simulator. Minimum iOS is 18; transcription needs iOS 26.
-- **Test device:** the owner's iPhone 15 Pro Max. Nothing has run on it yet.
+- **Test device:** the owner's iPhone 18 Pro (iOS 27.2.1). Jot first ran on it on 29 November; results are under "First iPhone run" below. The owner's iPhone 15 Pro Max is also paired with the Mac but nothing has run on it.
+- **Signing:** the owner's free Personal Team. Each developer puts their team ID in `Config/Local.xcconfig`, which is not committed. With a free account the installed app expires after 7 days and must be reinstalled from the Mac.
 
 ## In the app (on `main`)
 
-Evidence for all of these is Simulator and fixture testing from earlier runs. On 29 November the app and all tests were compiled successfully; tests were not re-run.
+Unless a row says otherwise, evidence is Simulator and fixture testing from earlier runs. On 29 November the 76 unit and integration tests passed on the iPhone 18 Pro Simulator; the UI tests were not re-run. Real-device results are in the next section.
 
 | Feature | Notes |
 | --- | --- |
 | Text notes, edit, search | Optional titles, inline links, tap to edit |
 | Share Sheet capture | Text and URLs through a local inbox |
 | Voice recording and playback | Original audio kept; recovery after interruption. Old controls, not the new Pause/Resume design |
-| Apple transcription | Manual, on-device, installed languages only |
+| Apple transcription | Manual, on-device, English (India) |
+| Speech model download | When Apple's model is missing, a "Download speech model" button fetches it on the owner's tap. One Simulator unit test with a fixture engine; the real download worked on the iPhone |
+| Export recording | Shares a copy of the original audio through the share sheet. No automated test; worked on the iPhone |
 | Areas and pins | Data model version 6 |
 | Backup and restore | Export to a chosen folder; restore opens a separate read-only copy |
+
+## First iPhone run (29 November, iPhone 18 Pro)
+
+Real-device evidence: the owner performed each check by hand on the phone and reported the result. Nothing here was automated on the device.
+
+| Check | Result |
+| --- | --- |
+| Signed build installs and launches | Passed |
+| Text notes: create, optional title, inline link, tap to edit, Back saves, search | Passed |
+| Notes survive closing and reopening the app | Passed |
+| Microphone permission, record, save, playback | Passed |
+| Transcription | Failed at first: Apple's speech model was not installed. Passed after the new in-app download; the owner judged the transcript accurate |
+| Export recording | Passed |
+| Recording with the phone locked or the app in the background | Not as wanted. The app stops and saves the recording on leaving the foreground, by its current design. The owner wants recording to continue; this is in the recording UX rework |
+| Offline note and recording (Airplane Mode) | Not yet tested |
+| Areas and pins | Not yet tested |
+| Share Sheet from Safari | Not yet tested |
+| Backup to real iCloud Drive | Not yet tested |
+
+Owner feedback from this run: recording should start in place rather than on a separate screen, with Pause, paused playback, Resume, confirmed Delete and the record control turning into Save. While recording continues in the background, a lock screen and Dynamic Island widget should show a recording indicator, a running counter and a Stop that saves. A first mockup of that widget has been shown to the owner; it is not built.
+
+## In flight
+
+| Branch | Work | State |
+| --- | --- | --- |
+| `milestone/first-iphone-run` | First iPhone run: signing setup, speech model download, Export recording | Pull request pending; this merges first |
+| `claude/recording-ux-42b615` | Phone recording UX rework, including recording in the background | Separate session, stacked on the branch above |
 
 ## Built but not connected
 
@@ -40,7 +70,7 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 
 ## Open gates
 
-- **Real iPhone:** microphone, permissions, offline behaviour, Share Sheet from real apps, backup to real iCloud Drive.
+- **Real iPhone:** microphone, permission prompt, playback and transcription are confirmed. Still open: offline behaviour, Share Sheet from real apps, backup to real iCloud Drive, Areas and pins, and recording while locked.
 - **Apple Developer account:** the owner has a free Apple ID. Paid enrolment is needed for CarPlay and the App Store, and is the owner's step.
 - **CarPlay permission:** must be requested from Apple after enrolment; approval is not guaranteed.
 - **Obsidian:** whether the iPhone app can reliably read and write the Obsidian iCloud folder is unproven. The folder check screen exists to answer this; the owner's phone run is the evidence.
@@ -48,8 +78,8 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 
 ## Planned order
 
-1. Run the app on the owner's iPhone and fix what breaks.
-2. Integrate the new recording controls and the Control Centre entry.
+1. Run the app on the owner's iPhone and fix what breaks. Partly done: see "First iPhone run"; four checks remain.
+2. Integrate the new recording controls and the Control Centre entry. Recording controls are in flight; then the lock screen and Dynamic Island recording widget.
 3. Thin on-device Obsidian folder test, then a text-only two-way pilot, then media.
 4. Photo notes, then several recordings per note and automatic transcription (next data-model migration).
 5. Apple Watch app.
@@ -61,6 +91,7 @@ In parallel, the owner starts paid Apple Developer enrolment so the CarPlay requ
 
 ## Known issues
 
+- Recording stops and saves when the app leaves the foreground (real-device, 29 November). Being changed in the recording UX rework.
 - One contrast finding at the largest text size.
 - One Safari Share Sheet UI test is unreliable in automation.
 - `Documentation/mission-map` and `Documentation/screen-gallery` are snapshots from 28 November and are not kept current. Older review documents and the handoff refer to the previous iCloud folder path.

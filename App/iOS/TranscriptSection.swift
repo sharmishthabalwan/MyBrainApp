@@ -9,6 +9,7 @@ struct TranscriptSection: View {
     @State private var transcripts: [Transcript] = []
     @State private var message: String?
     @State private var runID: UUID?
+    @State private var installing = false
 
     private var saved: Transcript? {
         transcripts.filter(\.hasSavedText).max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
@@ -63,6 +64,19 @@ struct TranscriptSection: View {
                     Text(reason.localizedDescription)
                         .font(.footnote)
                         .accessibilityIdentifier("transcriptionUnavailable")
+                    if reason == .assetsMissing {
+                        if installing {
+                            ProgressView("Downloading speech model…")
+                        } else {
+                            Text("Downloading it from Apple needs an internet connection once. Transcription then runs on this iPhone.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Download speech model") { Task { await install() } }
+                                .buttonStyle(.bordered)
+                                .tint(.primary)
+                                .accessibilityIdentifier("downloadSpeechModelButton")
+                        }
+                    }
                 case nil:
                     if message == nil { ProgressView("Checking transcription…") }
                 }
@@ -82,6 +96,18 @@ struct TranscriptSection: View {
             availability = try await store.transcriptionAvailability()
         } catch {
             message = "Transcription could not load. Your recording is still saved. Reopen the app to retry."
+        }
+    }
+
+    private func install() async {
+        guard !installing else { return }
+        installing = true
+        defer { installing = false }
+        message = nil
+        do {
+            availability = try await store.installTranscriptionModel()
+        } catch {
+            message = "The speech model could not be downloaded. Check your connection and try again. Your recording is still saved."
         }
     }
 
