@@ -38,6 +38,7 @@ A71000000000000000000003 = {isa = PBXBuildFile; fileRef = A710000000000000000000
 A71000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/UITests/PinningUITests.swift"; sourceTree = "<group>"; };
 A71000000000000000000005 = {isa = PBXBuildFile; fileRef = A71000000000000000000004; };
 A70000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = MyBrainModelV6.xcdatamodel; sourceTree = "<group>"; };
+B70000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = MyBrainModelV7.xcdatamodel; sourceTree = "<group>"; };
 A70000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/Unit/AreaPersistenceTests.swift; sourceTree = "<group>"; };
 A70000000000000000000005 = {isa = PBXBuildFile; fileRef = A70000000000000000000004; };
 A70000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Persistence/AreaPersistence.swift; sourceTree = "<group>"; };
@@ -104,7 +105,7 @@ A60000000000000000000064 = {isa = PBXFileReference; lastKnownFileType = wrapper.
 
 000000000000000000000208 = {isa = PBXGroup; children = (0000000000000000000001FE, 0000000000000000000004B1, 000000000000000000000803); path = App/Domain; sourceTree = "<group>"; };
 000000000000000000000209 = {isa = PBXGroup; children = (0000000000000000000001FF, 000000000000000000000212); path = App/Persistence; sourceTree = "<group>"; };
-000000000000000000000212 = {isa = XCVersionGroup; children = (000000000000000000000213, 000000000000000000000343, 00000000000000000000080C, A60000000000000000000064, A70000000000000000000003, A70000000000000000000006); currentVersion = A70000000000000000000006; path = MyBrainModel.xcdatamodeld; sourceTree = "<group>"; versionGroupType = wrapper.xcdatamodel; };
+000000000000000000000212 = {isa = XCVersionGroup; children = (000000000000000000000213, 000000000000000000000343, 00000000000000000000080C, A60000000000000000000064, A70000000000000000000003, A70000000000000000000006, B70000000000000000000001); currentVersion = B70000000000000000000001; path = MyBrainModel.xcdatamodeld; sourceTree = "<group>"; versionGroupType = wrapper.xcdatamodel; };
 000000000000000000000213 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = MyBrainModelV1.xcdatamodel; sourceTree = "<group>"; };
 000000000000000000000910 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AreasTabView.swift"; sourceTree = "<group>"; };
 000000000000000000000911 = {isa = PBXBuildFile; fileRef = 000000000000000000000910; };

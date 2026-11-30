@@ -1,6 +1,6 @@
 # Jot · current status
 
-Updated 29 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
+Updated 30 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
 
 ## Where things are
 
@@ -51,6 +51,7 @@ Owner feedback from this run: recording should start in place rather than on a s
 | --- | --- | --- |
 | `milestone/first-iphone-run` | First iPhone run: signing setup, speech model download, Export recording | Pull request pending; this merges first |
 | `claude/recording-ux-42b615` | Phone recording UX rework, including recording in the background | Separate session, stacked on the branch above |
+| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request open for review. Built on `milestone/first-iphone-run` (pull request 6), so it contains that branch's commits until 6 merges. No screens changed |
 
 ## Built but not connected
 
@@ -63,9 +64,19 @@ Owner feedback from this run: recording should start in place rather than on a s
 
 The three `codex/*` branches were built against an older baseline. Integrate their intended pieces into current `main`; do not copy their whole `App` folder over it.
 
+## Data model version 7 (branch `claude/cranky-davinci-54a8b5`, not on `main`)
+
+Storage only; nothing new is visible in the app. Evidence: 87 unit and integration tests pass on an iPhone 17 Simulator (iOS 27.2), including a migration test from a version 6 store and the restore of a real backup written by the version 6 app (`Tests/Fixtures/V6Backup`). An upgrade in place on the Simulator (version 6 build, then version 7 installed over it, no uninstall) kept every note, pin, Area, recording and transcript. Not tested on a real iPhone.
+
+- A note can hold several recordings (`AudioAsset.position`) and photo or video records (`MediaAsset`). `NoteRepository.appendRecording`, `addMedia`, `reorderMedia` and `media(noteID:)` exist; no screen uses them yet. `Note.audio` still returns the first recording for existing screens.
+- `textEditedAt` changes only when title or body text changes; library order uses it. Existing notes took their `updatedAt`.
+- `deletedAt` exists and hides a note from every read, but nothing sets it: there is still no delete action.
+- Backups are now format 2 (`jot.snapshot.v2`). Format 1 backups from the version 6 app still restore. An older build cannot open a version 7 library or a format 2 backup.
+- Photo and video files are expected in `Media/Files/` beside the library. Copying them in is the photo-notes feature's job. Starting a recording for an existing note needs a small `AudioVault` change, left to the multi-recording feature.
+
 ## Not started
 
-Apple Watch app, Android app, video notes, several recordings per note, automatic transcription, AI reflection.
+Apple Watch app, Android app, photo and video capture screens, several-recordings screens (storage is in version 7), automatic transcription, AI reflection.
 
 ## Open gates
 
@@ -80,7 +91,7 @@ Apple Watch app, Android app, video notes, several recordings per note, automati
 1. Run the app on the owner's iPhone and fix what breaks. Partly done: see "First iPhone run"; four checks remain.
 2. Integrate the new recording controls and the Control Centre entry. Recording controls are in flight; then the lock screen and Dynamic Island recording widget.
 3. Thin on-device Obsidian folder test, then a text-only two-way pilot, then media.
-4. Photo notes, then several recordings per note and automatic transcription (next data-model migration).
+4. Photo notes, then several recordings per note and automatic transcription. Their storage is the version 7 migration (pull request open); the screens build on it without further model changes.
 5. Apple Watch app.
 6. CarPlay, once Apple grants the permission.
 7. App Store release.

@@ -9,11 +9,12 @@ enum LocalBackup {
     static func export(_ repository: NoteRepository, libraryID: UUID, to destination: URL,
                        beforePublish: (@Sendable () throws -> Void)? = nil) async throws -> PortableLibrary {
         let snapshot = try await repository.portablePersistence.snapshot(libraryID: libraryID)
-        try await PortableBackupFiles().export(snapshot, vault: repository.audioVault, to: destination, beforePublish: beforePublish)
+        try await PortableBackupFiles().export(snapshot, vault: repository.audioVault, media: repository.mediaVault,
+                                               to: destination, beforePublish: beforePublish)
         return snapshot
     }
 
-    /// Publishes a new directory containing Library.sqlite, Audio and restore-source.json.
+    /// Publishes a new directory containing Library.sqlite, Audio, Media and restore-source.json.
     /// Existing destinations are always refused, including empty directories and prior restores.
     static func restore(from source: URL, to destination: URL,
                         beforeCommit: (@Sendable () throws -> Void)? = nil,
@@ -49,11 +50,37 @@ struct BackupCompletion: Codable {
     var snapshotID: UUID
     var manifestSHA256: String
 }
-private struct BackupNoteState: Codable {
-    var note: Note
+private struct BackupNoteState<NoteShape: Encodable>: Encodable {
+    var note: NoteShape
     var transcripts: [Transcript]
     var memberships: [PortableLibrary.Membership]
     var areas: [AreaPreference]
+}
+/// The exact note encoding of format 1 (the version 6 app). Its state fingerprints must be
+/// reproduced byte for byte, so this keeps the old keys, including the single `audio`.
+private struct LegacyNoteShape: Encodable {
+    var id: UUID
+    var title: String
+    var content: String
+    var capturedText: String
+    var sourceURLs: [String]
+    var createdAt: Date
+    var updatedAt: Date
+    var captureMethod: String
+    var sourcePlatform: String
+    var revision: Int64
+    var schemaVersion: Int64
+    var capturePayloadDigest: String?
+    var audio: AudioAsset?
+    var isPinned: Bool
+
+    init(_ note: Note) {
+        id = note.id; title = note.title; content = note.content; capturedText = note.capturedText
+        sourceURLs = note.sourceURLs; createdAt = note.createdAt; updatedAt = note.updatedAt
+        captureMethod = note.captureMethod; sourcePlatform = note.sourcePlatform; revision = note.revision
+        schemaVersion = note.schemaVersion; capturePayloadDigest = note.capturePayloadDigest
+        audio = note.audio; isPinned = note.isPinned
+    }
 }
 
 /// File work stays off the UI executor. Each operation owns a unique sibling staging
@@ -141,6 +168,9 @@ private actor PortableBackupFiles {
         try? fm.removeItem(at: url)
     }
     private func assetPath(_ asset: AudioAsset) -> String { "Attachments/" + asset.id.uuidString + ".m4a" }
+    private func mediaPath(_ asset: MediaAsset) -> String {
+        "Attachments/" + asset.id.uuidString + "." + (MediaAsset.fileExtension(kind: asset.kind, uniformType: asset.uniformType) ?? "bin")
+    }
     private func notePath(_ note: Note) -> String {
         let words = note.displayTitle.unicodeScalars.prefix(48).map { scalar -> String in
             let n = scalar.value
@@ -151,26 +181,39 @@ private actor PortableBackupFiles {
     private func stateHash(_ note: Note, _ value: PortableLibrary) throws -> String {
         let memberships = value.memberships.filter { $0.noteID == note.id }
         let ids = Set(memberships.map(\.areaID))
-        return try digest(encode(BackupNoteState(note: note, transcripts: value.transcripts.filter { $0.noteID == note.id },
-            memberships: memberships, areas: value.areas.filter { ids.contains($0.id) })))
+        let transcripts = value.transcripts.filter { $0.noteID == note.id }, areas = value.areas.filter { ids.contains($0.id) }
+        if value.format == PortableLibrary.legacyFormat {
+            return try digest(encode(BackupNoteState(note: LegacyNoteShape(note), transcripts: transcripts,
+                                                     memberships: memberships, areas: areas)))
+        }
+        return try digest(encode(BackupNoteState(note: note, transcripts: transcripts, memberships: memberships, areas: areas)))
     }
     private func markdown(_ note: Note, _ value: PortableLibrary, stateHash: String) throws -> Data {
         let ids = Set(value.memberships.filter { $0.noteID == note.id }.map(\.areaID))
         struct Properties: Encodable {
-            var jot_format = "jot.snapshot.v1"
+            var jot_format: String
             var jot_id: UUID
             var title: String
             var areas: [String]
             var pinned: Bool
             var jot_base_state_sha256: String
         }
-        let properties = Properties(jot_id: note.id, title: note.title,
+        let properties = Properties(jot_format: value.format, jot_id: note.id, title: note.title,
             areas: value.areas.filter { ids.contains($0.id) }.map(\.name), pinned: note.isPinned, jot_base_state_sha256: stateHash)
         var result = Data("---\n".utf8)
         result.append(try encode(properties)); result.append(Data("\n---\n".utf8))
         result.append(Data(note.content.utf8))
-        if let audio = note.audio {
-            result.append(Data(("\n\n---\n[Original audio](../" + assetPath(audio) + ")\n").utf8))
+        if value.format == PortableLibrary.legacyFormat {
+            if let audio = note.audio {
+                result.append(Data(("\n\n---\n[Original audio](../" + assetPath(audio) + ")\n").utf8))
+            }
+        } else if !note.recordings.isEmpty || !note.media.isEmpty {
+            var links = "\n\n---\n"
+            for audio in note.recordings { links += "[Original audio](../" + assetPath(audio) + ")\n" }
+            for item in note.media {
+                links += (item.kind == .photo ? "![Photo](../" : "[Video](../") + mediaPath(item) + ")\n"
+            }
+            result.append(Data(links.utf8))
         }
         for transcript in value.transcripts where transcript.noteID == note.id && transcript.hasSavedText {
             result.append(Data(("\n\n## Saved transcript\n\n" + transcript.text + "\n").utf8))
@@ -178,7 +221,7 @@ private actor PortableBackupFiles {
         return result
     }
 
-    func export(_ value: PortableLibrary, vault: AudioVault, to destination: URL,
+    func export(_ value: PortableLibrary, vault: AudioVault, media: MediaVault, to destination: URL,
                 beforePublish: (@Sendable () throws -> Void)?) async throws {
         try value.validate()
         guard try encode(value).count <= manifestLimit else { throw PortableError.limitExceeded }
@@ -199,11 +242,20 @@ private actor PortableBackupFiles {
                 guard bytes.count <= manifestLimit else { throw PortableError.limitExceeded }
                 try write(bytes, to: staging.appendingPathComponent(path))
                 files[path] = BackupFile(byteCount: bytes.count, sha256: digest(bytes))
-                if let asset = note.audio {
+                for asset in note.recordings {
                     let source = try await vault.verifiedURL(asset)
                     let data = try read(source.deletingLastPathComponent(), source.lastPathComponent, limit: Int(AudioVault.maximumBytes))
                     guard data.count == asset.byteCount, digest(data) == asset.checksum else { throw PortableError.changedFile }
                     let target = assetPath(asset)
+                    try write(data, to: staging.appendingPathComponent(target))
+                    files[target] = BackupFile(byteCount: data.count, sha256: digest(data))
+                }
+                for asset in note.media {
+                    let source: URL
+                    do { source = try await media.verifiedURL(asset) } catch { throw PortableError.changedFile }
+                    let data = try read(source.deletingLastPathComponent(), source.lastPathComponent, limit: Int(asset.maximumBytes))
+                    guard data.count == asset.byteCount, digest(data) == asset.checksum else { throw PortableError.changedFile }
+                    let target = mediaPath(asset)
                     try write(data, to: staging.appendingPathComponent(target))
                     files[target] = BackupFile(byteCount: data.count, sha256: digest(data))
                 }
@@ -235,24 +287,32 @@ private actor PortableBackupFiles {
         try value.validate()
         guard completion.snapshotID == value.snapshotID else { throw PortableError.invalidSnapshot }
         var expected = Set<String>(), hashes = [String: String]()
+        var audioFiles = [String: AudioAsset](), mediaFiles = [String: MediaAsset]()
         for note in value.notes {
             expected.insert(notePath(note))
-            if let audio = note.audio { expected.insert(assetPath(audio)) }
+            for audio in note.recordings { expected.insert(assetPath(audio)); audioFiles[assetPath(audio)] = audio }
+            for item in note.media { expected.insert(mediaPath(item)); mediaFiles[mediaPath(item)] = item }
             hashes[note.id.uuidString] = try stateHash(note, value)
         }
         guard Set(manifest.files.keys) == expected, manifest.noteStateHashes == hashes else { throw PortableError.invalidSnapshot }
         let staging = try stage(for: destination)
         do {
             try fm.createDirectory(at: staging.appendingPathComponent("Audio/Files"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: staging.appendingPathComponent("Media/Files"), withIntermediateDirectories: true)
             for (path, file) in manifest.files {
                 try Task.checkCancellation()
-                guard file.byteCount >= 0, file.byteCount <= manifestLimit else { throw PortableError.limitExceeded }
+                let limit = mediaFiles[path].map { Int($0.maximumBytes) } ?? manifestLimit
+                guard file.byteCount >= 0, file.byteCount <= limit else { throw PortableError.limitExceeded }
                 let data = try read(source, path, limit: file.byteCount)
                 guard data.count == file.byteCount, digest(data) == file.sha256 else { throw PortableError.changedFile }
-                if path.hasPrefix("Attachments/") {
-                    guard let asset = value.notes.compactMap(\.audio).first(where: { assetPath($0) == path }),
-                          data.count == asset.byteCount, digest(data) == asset.checksum else { throw PortableError.changedFile }
+                if let asset = audioFiles[path] {
+                    guard data.count == asset.byteCount, digest(data) == asset.checksum else { throw PortableError.changedFile }
                     try write(data, to: staging.appendingPathComponent("Audio/" + asset.relativePath))
+                } else if let asset = mediaFiles[path] {
+                    guard data.count == asset.byteCount, digest(data) == asset.checksum else { throw PortableError.changedFile }
+                    try write(data, to: staging.appendingPathComponent("Media/" + asset.relativePath))
+                } else if path.hasPrefix("Attachments/") {
+                    throw PortableError.changedFile
                 } else {
                     guard let note = value.notes.first(where: { notePath($0) == path }),
                           try markdown(note, value, stateHash: hashes[note.id.uuidString]!) == data else { throw PortableError.changedFile }
@@ -260,6 +320,8 @@ private actor PortableBackupFiles {
             }
             try syncDirectory(staging.appendingPathComponent("Audio/Files"))
             try syncDirectory(staging.appendingPathComponent("Audio"))
+            try syncDirectory(staging.appendingPathComponent("Media/Files"))
+            try syncDirectory(staging.appendingPathComponent("Media"))
             return (value, staging)
         } catch {
             removeStaging(staging)

@@ -265,7 +265,7 @@ final class LibraryStore: ObservableObject {
                     audioRecoveryError = "A recording needs recovery review. Its files have been retained."
                 }
             }
-            let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
+            let knownIDs = Set(notes.flatMap { $0.recordings.map(\.id) } + recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
                 audioRecoveryError = "Additional audio files need recovery review. They have been retained, and your library has not been reset."
             }

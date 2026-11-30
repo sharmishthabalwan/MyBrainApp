@@ -137,7 +137,7 @@ final class TranscriptPersistence {
         let context = context
         return try await context.perform {
             let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
-            request.predicate = Self.noteSearchPredicate(terms: terms)
+            request.predicate = NoteRepository.visible(Self.noteSearchPredicate(terms: terms))
             return try Set(context.fetch(request).map {
                 guard let id = $0.value(forKey: "id") as? UUID else { throw NoteStoreError.invalidData }
                 // Validate matched provenance as well as the SQL search condition.
