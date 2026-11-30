@@ -1,0 +1,5 @@
+// Shared signing settings for every target.
+// The signing team is personal to each developer and is not committed.
+// Create Config/Local.xcconfig (ignored by git) containing one line:
+//   DEVELOPMENT_TEAM = YOURTEAMID
+#include? "Local.xcconfig"

@@ -114,6 +114,7 @@ struct NoteDetailView: View {
             if let asset = note.audio, let vault = store.audioVault {
                 Label("Original audio · " + asset.durationLabel, systemImage: "waveform")
                 AudioPlaybackView(duration: asset.duration) { try await vault.verifiedURL(asset) }
+                AudioExportButton(createdAt: asset.createdAt) { try await vault.verifiedURL(asset) }
                 TranscriptSection(store: store, asset: asset).id(asset.id)
             }
             InlineNoteBody(text: $draft.body, enabled: !draft.saving)

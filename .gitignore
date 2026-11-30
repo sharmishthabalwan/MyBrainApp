@@ -44,3 +44,6 @@ LocalBackups/
 
 # Local vault/editor configuration; keep personal workspace state out of Git
 .obsidian/
+
+# Per-developer signing team (see Config/Signing.xcconfig)
+Config/Local.xcconfig

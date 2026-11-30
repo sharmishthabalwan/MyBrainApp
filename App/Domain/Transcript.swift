@@ -13,7 +13,7 @@ enum TranscriptionFailure: String, Codable, Error, LocalizedError, Sendable {
         case .unsupportedOS: "On-device transcription needs iOS 26 or later. Your recording is still saved."
         case .unsupportedDevice: "Apple transcription is unavailable on this device or Simulator. Your recording is still saved."
         case .unsupportedLanguage: "English (India) transcription is unavailable on this device. Your recording is still saved."
-        case .assetsMissing: "The required speech model is not installed. This pilot does not download models. Your recording is still saved."
+        case .assetsMissing: "Apple’s speech model for English (India) is not on this iPhone yet. Your recording is still saved."
         case .cancelled: "Transcription was cancelled. You can retry; your recording is still saved."
         case .interrupted: "Transcription was interrupted. You can retry; your recording is still saved."
         case .noSpeech: "No speech was recognized. Your recording is still saved."
@@ -64,4 +64,10 @@ protocol TranscriptionEngine: Sendable {
     var identifier: String { get }
     func availability(requestedLocale: String) async -> TranscriptionAvailability
     func transcribe(file: URL, locale: String) async throws -> String
+    /// Downloads the engine's on-device model. Only ever called from an explicit user action.
+    func installAssets(requestedLocale: String) async throws
+}
+
+extension TranscriptionEngine {
+    func installAssets(requestedLocale: String) async throws { throw TranscriptionFailure.assetsMissing }
 }

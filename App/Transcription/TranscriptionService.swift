@@ -1,6 +1,7 @@
 import Foundation
 
 /// One foreground job; readiness never downloads an asset or silently changes engine.
+/// A model download happens only through `installModel`, which the user starts.
 actor TranscriptionService {
     private let engine: any TranscriptionEngine
     private let persistence: TranscriptPersistence
@@ -15,6 +16,11 @@ actor TranscriptionService {
 
     func availability() async -> TranscriptionAvailability {
         await engine.availability(requestedLocale: "en-IN")
+    }
+
+    func installModel() async throws -> TranscriptionAvailability {
+        try await engine.installAssets(requestedLocale: "en-IN")
+        return await availability()
     }
 
     func run(asset: AudioAsset) async throws -> Transcript {

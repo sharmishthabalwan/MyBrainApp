@@ -12,6 +12,28 @@ The owner asked for a bottom action row on the note screen (Delete, Move, Star) 
 - **Star only marks the note for now**: a filled star inside the note and on the home cards. Using starred notes for Insights review or flashcards is future scope, with no AI work.
 - **Move** reuses the existing manual Area assignment; a note can be in several Areas.
 
+## 30 November 2026 · testing does not gate execution
+
+Decided by the owner in the Architect session, answering "May pull requests merge on my review and your OK, with your phone testing afterwards?" with "Yes, test after merge":
+
+- Pull requests may merge after the Architect session's review and the owner's OK. The owner's phone testing happens afterwards, in their night and morning test slots, and findings become follow-up fixes. Nothing merges without the owner's say-so.
+- Milestone briefs must not wait on a merge or on the owner's testing; sessions build on in-flight branches and reconcile later.
+- Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
+- Each pull request carries a short owner test script.
+
+## 29 November 2026 · first iPhone run
+
+Decided by the owner while testing Jot on a real iPhone for the first time:
+
+- **Jot may download Apple's on-device speech model.** When the model is missing, the note shows a "Download speech model" button; the download starts only when the owner taps it. Transcription itself stays on the phone. This replaces the earlier "no model download" boundary of the transcription pilot. Third-party engines, server transcription and automatic downloads remain unapproved.
+- **Voice notes have an "Export recording" action** that hands a copy of the original audio to the iPhone share sheet. The saved original is not moved or changed.
+- **Signing uses the owner's free Personal Team.** The team ID is read from `Config/Local.xcconfig`, which is not committed.
+- **Recording continues in the background.** The app must no longer stop and save a recording when it leaves the foreground or the phone locks. Real interruptions (calls, microphone loss) still preserve what was captured.
+- **Recording controls sit inline,** the way WhatsApp's do, not on a separate screen. Tap to start with no hold or lock; Pause, paused playback, Resume, confirmed Delete; the record control becomes Save.
+- **Several recordings per note is parked** as a future feature, with its migration done independently. Merging voice notes into one note is a possible form of it.
+- **Automatic transcription is approved, on-device only.** About one minute after a voice note is created, transcribe it in the background and save the transcript in the note, without interfering with use of the app. If it fails or cannot run, it runs the next time the app is in the foreground. It never starts a model download by itself.
+- **Recording widget (lock screen and Dynamic Island):** shows a recording indicator, a running counter and a "Stop and save" action; the compact island has no buttons. It uses the same multicoloured gradient as the voice note button, and follows Apple's default island behaviour (tap opens the app, touch and hold expands). Design first, build after the recording rework.
+
 ## 29 November 2026 · takeover review and direction
 
 The owner moved development from ChatGPT/Codex to Claude and, after a full review, decided:
