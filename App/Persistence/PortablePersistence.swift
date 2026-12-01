@@ -23,7 +23,9 @@ final class PortablePersistence {
                 throw PortableError.areasNotReady
             }
             let notes = try rows("StoredNote").map(NoteRepository.snapshot).sorted { $0.id.uuidString < $1.id.uuidString }
-            guard try rows("AudioAsset").count == notes.compactMap(\.audio).count else { throw PortableError.invalidSnapshot }
+            // Every saved note is included, with any deletion marker, so a restore is complete.
+            guard try rows("AudioAsset").count == notes.reduce(0, { $0 + $1.recordings.count }),
+                  try rows("MediaAsset").count == notes.reduce(0, { $0 + $1.media.count }) else { throw PortableError.invalidSnapshot }
             let transcripts = try rows("Transcript").map(TranscriptPersistence.snapshot).sorted { $0.id.uuidString < $1.id.uuidString }
             let areaRows = try rows("LocalArea").sorted {
                 let a = ($0.value(forKey: "position") as? NSNumber)?.int64Value ?? 0
@@ -52,7 +54,7 @@ final class PortablePersistence {
         try value.validate()
         let context = context, beforeCommit = beforeCommit
         try await context.perform {
-            let entities = ["StoredNote", "AudioAsset", "Transcript", "LocalArea", "AreaMembership", "AreaImportMarker"]
+            let entities = ["StoredNote", "AudioAsset", "MediaAsset", "Transcript", "LocalArea", "AreaMembership", "AreaImportMarker"]
             for name in entities {
                 guard try context.count(for: NSFetchRequest<NSFetchRequestResult>(entityName: name)) == 0 else { throw PortableError.nonemptyLibrary }
             }
@@ -67,16 +69,20 @@ final class PortablePersistence {
                     let urls = String(data: try JSONEncoder().encode(n.sourceURLs), encoding: .utf8)!
                     let object = row("StoredNote", ["id": n.id, "title": n.title, "content": n.content, "capturedText": n.capturedText,
                         "sourceURLsJSON": urls, "createdAt": n.createdAt, "updatedAt": n.updatedAt, "captureMethod": n.captureMethod,
-                        "sourcePlatform": n.sourcePlatform, "revision": n.revision, "schemaVersion": n.schemaVersion, "isPinned": n.isPinned])
+                        "sourcePlatform": n.sourcePlatform, "revision": n.revision, "schemaVersion": n.schemaVersion, "isPinned": n.isPinned,
+                        "textEditedAt": n.textEditedAt])
                     object.setValue(n.capturePayloadDigest, forKey: "capturePayloadDigest")
-                    object.setValue(n.starredAt, forKey: "starredAt")
                     object.setValue(n.deletedAt, forKey: "deletedAt")
                     notes[n.id] = object
-                    if let a = n.audio {
+                    for (position, a) in n.recordings.enumerated() {
                         let asset = row("AudioAsset", ["id": a.id, "noteID": a.noteID, "relativePath": a.relativePath,
                             "createdAt": a.createdAt, "duration": a.duration, "codec": a.codec, "sampleRate": a.sampleRate,
-                            "channels": a.channels, "byteCount": a.byteCount, "checksum": a.checksum, "note": object])
+                            "channels": a.channels, "byteCount": a.byteCount, "checksum": a.checksum,
+                            "position": Int64(position), "note": object])
                         audio[a.id] = asset
+                    }
+                    for (position, m) in n.media.enumerated() {
+                        NoteRepository.insertMedia(m, position: Int64(position), note: object, in: context)
                     }
                     _ = try NoteRepository.snapshot(object)
                 }

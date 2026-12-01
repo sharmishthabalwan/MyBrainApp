@@ -108,114 +108,100 @@ final class NoteActionsUITests: XCTestCase {
     }
 
     @MainActor
-    private func openRecentlyDeleted(_ app: XCUIApplication) {
+    private func openRecentlyDeletedFromLibrary(_ app: XCUIApplication) {
+        let link = app.buttons["openRecentlyDeleted"]
+        XCTAssertTrue(link.waitForExistence(timeout: 15))
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Recently deleted"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    private func openRecentlyDeletedFromAreas(_ app: XCUIApplication) {
         app.tabBars.buttons["Areas"].tap()
         let link = app.buttons["recentlyDeletedButton"]
-        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertTrue(link.waitForExistence(timeout: 15))
         if !link.isHittable { app.swipeUp() }
         link.tap()
+        XCTAssertTrue(app.navigationBars["Recently deleted"].waitForExistence(timeout: 15))
     }
 
     @MainActor
-    func testStarShowsOnNoteAndHomeCardAndSurvivesRelaunch() {
-        let storeID = UUID().uuidString
-        var app = launch(storeID)
-        create("Flashcard source", body: "Review this one later.", app: app)
-        row("Flashcard source", app: app).tap()
-        let star = app.buttons["starNoteButton"]
-        XCTAssertTrue(star.waitForExistence(timeout: 15))
-        waitForLabel(star, "Star")
-        star.tap()
-        waitForLabel(star, "Unstar")
-        XCTAssertEqual(star.value as? String, "Starred")
-        capture("NoteActions-05-Starred-note", app: app)
-        app.buttons["backFromNoteButton"].tap()
-        XCTAssertTrue(row("Flashcard source", app: app).waitForExistence(timeout: 10))
-        XCTAssertTrue((row("Flashcard source", app: app).value as? String)?.contains("Starred") == true)
-        capture("NoteActions-06-Starred-home-card", app: app)
-
-        app.terminate()
-        app = launch(storeID)
-        XCTAssertTrue(row("Flashcard source", app: app).waitForExistence(timeout: 15))
-        XCTAssertTrue((row("Flashcard source", app: app).value as? String)?.contains("Starred") == true)
-        row("Flashcard source", app: app).tap()
-        waitForLabel(app.buttons["starNoteButton"], "Unstar")
-        app.buttons["starNoteButton"].tap()
-        waitForLabel(app.buttons["starNoteButton"], "Star")
-        app.buttons["backFromNoteButton"].tap()
-        app.terminate()
-        app = launch(storeID)
-        XCTAssertTrue(row("Flashcard source", app: app).waitForExistence(timeout: 15))
-        XCTAssertFalse((row("Flashcard source", app: app).value as? String)?.contains("Starred") == true)
+    private func deleteOpenNote(_ app: XCUIApplication) {
+        app.buttons["deleteNoteButton"].tap()
+        let confirm = app.alerts.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+        confirm.tap()
     }
 
     @MainActor
-    func testDeleteRestoreAndDeletePermanentlyAcrossRelaunch() {
+    func testDeleteThenRestoreFromLibraryAndAreasAcrossRelaunch() {
         let storeID = UUID().uuidString
         var app = launch(storeID)
         create("Old errand", body: "Return the library book.", app: app)
         create("Keep me", body: "This note stays.", app: app)
 
-        // Cancel leaves the note alone.
+        // Cancel leaves the note alone; the message says it can be restored.
         row("Old errand", app: app).tap()
         app.buttons["deleteNoteButton"].tap()
-        let confirm = app.alerts.buttons["Delete"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
-        capture("NoteActions-07-Delete-confirmation", app: app)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 15))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS 'restore'")).firstMatch.exists)
+        capture("NoteActions-05-Delete-confirmation", app: app)
         app.alerts.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
         XCTAssertTrue(app.textFields["noteTitleField"].exists)
 
-        // Delete, with an unsaved edit that must survive into Recently deleted.
+        // Delete with an unsaved edit: the edit is saved first, then the note moves.
         let body = app.textViews["noteContent"]
         body.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
         body.typeText(" Due Friday.")
-        app.buttons["deleteNoteButton"].tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
-        confirm.tap()
-        XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 10))
+        deleteOpenNote(app)
+        XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 15))
         XCTAssertFalse(row("Old errand", app: app).exists)
 
         app.terminate()
         app = launch(storeID)
         XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 15))
         XCTAssertFalse(row("Old errand", app: app).exists)
-        openRecentlyDeleted(app)
+        openRecentlyDeletedFromLibrary(app)
         let deletedRow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'deletedNoteRow-'")).firstMatch
         XCTAssertTrue(deletedRow.waitForExistence(timeout: 15))
         XCTAssertTrue(deletedRow.label.contains("Old errand"))
-        capture("NoteActions-08-Recently-deleted", app: app)
+        capture("NoteActions-06-Recently-deleted", app: app)
         deletedRow.tap()
         XCTAssertTrue(app.staticTexts["deletedNoteContent"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["deletedNoteContent"].label.contains("Due Friday."))
-        app.buttons["restoreNoteButton"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        let rowRestore = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'restoreRowButton-'")).firstMatch
+        XCTAssertTrue(rowRestore.waitForExistence(timeout: 15))
+        rowRestore.tap()
         XCTAssertTrue(app.staticTexts["recentlyDeletedEmpty"].waitForExistence(timeout: 15))
-        app.tabBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(row("Old errand", app: app).waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(row("Old errand", app: app).waitForExistence(timeout: 15))
 
         app.terminate()
         app = launch(storeID)
         XCTAssertTrue(row("Old errand", app: app).waitForExistence(timeout: 15))
         row("Old errand", app: app).tap()
-        app.buttons["deleteNoteButton"].tap()
-        XCTAssertTrue(app.alerts.buttons["Delete"].firstMatch.waitForExistence(timeout: 15))
-        app.alerts.buttons["Delete"].firstMatch.tap()
-        XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 10))
-        openRecentlyDeleted(app)
+        XCTAssertTrue(app.textViews["noteContent"].waitForExistence(timeout: 15))
+        XCTAssertTrue((app.textViews["noteContent"].value as? String)?.contains("Due Friday.") == true)
+
+        // Second round: delete, then restore from the note view reached through the Areas tab.
+        deleteOpenNote(app)
+        XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 15))
+        openRecentlyDeletedFromAreas(app)
         XCTAssertTrue(deletedRow.waitForExistence(timeout: 15))
         deletedRow.tap()
-        app.buttons["deletePermanentlyButton"].tap()
-        let permanent = app.alerts.buttons["Delete permanently"].firstMatch
-        XCTAssertTrue(permanent.waitForExistence(timeout: 15))
-        capture("NoteActions-09-Delete-permanently-confirmation", app: app)
-        permanent.tap()
+        let restore = app.buttons["restoreNoteButton"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 15))
+        restore.tap()
         XCTAssertTrue(app.staticTexts["recentlyDeletedEmpty"].waitForExistence(timeout: 15))
 
         app.terminate()
         app = launch(storeID)
-        XCTAssertTrue(row("Keep me", app: app).waitForExistence(timeout: 15))
-        XCTAssertFalse(row("Old errand", app: app).exists)
-        openRecentlyDeleted(app)
+        XCTAssertTrue(row("Old errand", app: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(row("Keep me", app: app).exists)
+        openRecentlyDeletedFromLibrary(app)
         XCTAssertTrue(app.staticTexts["recentlyDeletedEmpty"].waitForExistence(timeout: 15))
     }
 
@@ -226,11 +212,10 @@ final class NoteActionsUITests: XCTestCase {
         row("Big text", app: app).tap()
         let move = app.buttons["moveNoteButton"]
         XCTAssertTrue(move.waitForExistence(timeout: 15))
-        for id in ["deleteNoteButton", "moveNoteButton", "starNoteButton"] {
+        for id in ["deleteNoteButton", "moveNoteButton"] {
             XCTAssertTrue(app.buttons[id].isHittable, id)
         }
         XCTAssertLessThan(app.buttons["deleteNoteButton"].frame.maxX, move.frame.minX + 1)
-        XCTAssertLessThan(move.frame.maxX, app.buttons["starNoteButton"].frame.minX + 1)
         XCTAssertLessThanOrEqual(move.frame.maxY, app.windows.firstMatch.frame.maxY)
         capture("NoteActions-03-Largest-text-bar", app: app)
         move.tap()
@@ -242,6 +227,22 @@ final class NoteActionsUITests: XCTestCase {
             // The sheet's navigation-bar Done button is system chrome: iOS caps its text size and offers
             // the large-content viewer instead. Every other element must pass.
             issue.auditType == .dynamicType && issue.element?.identifier == "moveNoteDoneButton"
+        }
+        app.buttons["moveNoteDoneButton"].tap()
+        XCTAssertTrue(work.waitForNonExistence(timeout: 15))
+
+        // Recently deleted at the largest size: the row and its Restore button stay usable.
+        deleteOpenNote(app)
+        openRecentlyDeletedFromLibrary(app)
+        let rowRestore = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'restoreRowButton-'")).firstMatch
+        XCTAssertTrue(rowRestore.waitForExistence(timeout: 15))
+        XCTAssertTrue(rowRestore.isHittable)
+        capture("NoteActions-07-Largest-text-recently-deleted", app: app)
+        try app.performAccessibilityAudit(for: [.dynamicType, .textClipped, .hitRegion]) { issue in
+            // Navigation-bar chrome (Back) is system-capped, as above.
+            issue.auditType == .dynamicType && issue.element?.elementType == .button
+                && issue.element?.identifier.hasPrefix("restoreRowButton-") == false
+                && issue.element?.identifier.hasPrefix("deletedNoteRow-") == false
         }
     }
 }

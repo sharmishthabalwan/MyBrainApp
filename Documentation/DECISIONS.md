@@ -2,15 +2,31 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
-## 30 November 2026 · note actions: Delete, Move, Star
+## 1 December 2026 · deleting a note is recoverable
 
-The owner asked for a bottom action row on the note screen (Delete, Move, Star) and decided:
+Decided by the owner, relayed by the Architect session:
 
-- **Delete moves a note to Recently deleted, after a confirmation.** It can be restored from there with its text, audio, transcripts, Areas, pin and star unchanged. Nothing is ever removed automatically.
-- **Only a confirmed "Delete permanently" inside Recently deleted removes a note**, and that also removes its saved audio original. This is the one deliberate exception to "saved originals are never deleted"; it needs the person's explicit confirmation on a note already in Recently deleted.
-- **Data model version 7 is approved**: a deleted-at date and a starred marker on each note, as a lightweight upgrade that keeps every existing note. The starred marker is stored as the date it was starred (empty when not starred), which gives the same on/off flag and keeps older backups readable.
-- **Star only marks the note for now**: a filled star inside the note and on the home cards. Using starred notes for Insights review or flashcards is future scope, with no AI work.
-- **Move** reuses the existing manual Area assignment; a note can be in several Areas.
+- **Deleting a note is recoverable.** After a confirmation, the note moves to Recently deleted and everything in it is kept: text, title, recordings and their audio files, transcripts, Areas, pin and media. Nothing is removed from disk.
+- **Nothing is purged automatically.** There is no timed emptying and no "delete forever" for now; either would change audio-retention behaviour and needs a separate owner decision.
+- **Restore puts the note back exactly as it was.**
+- Deletion uses the `deletedAt` marker from data model version 7 (pull request 10); there is no separate model change for it.
+- This replaces the 30 November answer that allowed a confirmed "Delete permanently", which was never merged.
+- Star is not part of this change. A stored star needs a new model version, which the owner has not yet approved.
+
+## 1 December 2026 · first App Store submission
+
+- **The first App Store submission is iPhone, Apple Watch and Siri recording.** The CarPlay screen follows as an update once Apple grants the CarPlay entitlement.
+- **The CarPlay entitlement request is sent as soon as the paid developer account exists.**
+
+## 30 November 2026 · recording review and parallel work
+
+After the first round of on-phone checks:
+
+- **Older voice notes are transcribed automatically too**, not only new ones, and the transcript is saved with the note.
+- **The interruption message** closes by itself 10 seconds after the call ends, has a close cross on the right, and uses a lighter, more see-through background.
+- **The capture bar and recording panel use the glass style** in every state.
+- **The note screen gets a bottom row of actions:** Delete, Move (to an area) and Star. Star will later feed Insights AI review and flashcards; that part is future scope. This is its own milestone in a separate session.
+- **The owner's phone testing does not block other work.** Independent milestones run in parallel sessions. The owner tests at night and in the morning.
 
 ## 30 November 2026 · testing does not gate execution
 
@@ -20,6 +36,22 @@ Decided by the owner in the Architect session, answering "May pull requests merg
 - Milestone briefs must not wait on a merge or on the owner's testing; sessions build on in-flight branches and reconcile later.
 - Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
 - Each pull request carries a short owner test script.
+
+## 29 to 30 November 2026 · data model version 7
+
+Agreed by the owner in the Architect session on 29 November; built on branch `claude/cranky-davinci-54a8b5`:
+
+- **One combined, one-way migration to model version 7**, by Core Data's automatic (inferred) migration only. It adds several recordings per note, a media table for photos and videos, a separate text-edit time and a deletion marker. Sync bookkeeping stays outside the database. Watch and CarPlay captures need no new fields.
+- **No deletion feature.** The deletion marker only hides notes from reads; adding delete, Recently Deleted or purge is a separate owner decision.
+- **Library order uses the latest text edit.** Pinning, finishing a transcription, or adding a recording or media does not reorder notes.
+- **The precondition that pull request 6 and the recording rework merge first was withdrawn** (owner: testing on the phone should not block execution work). Version 7 was built on top of pull request 6's branch, which has since merged.
+
+Implementation choices made in this milestone, for owner and Architect review:
+
+- Existing notes get their text-edit time from `updatedAt` in a one-time fill the first time the version 7 app opens the library. Automatic migration cannot copy values, so this is the only step beyond it; it touches only that empty field.
+- `updatedAt` now means "last change of anything saved in the note"; `revision` still guards text edits only, so adding a recording does not invalidate an open editor.
+- Per-note `schemaVersion`: readers accept 1 to 4. A note is marked 4 only when it holds something only version 7 can store (a second recording or any photo or video). Other notes keep 1, 2 or 3, which still record how they were captured.
+- Backups are written as format 2. Format 1 backups (version 6 app) still restore, verified against a real fixture written by the version 6 code. A format 1 backup cannot claim version 7 content.
 
 ## 29 November 2026 · first iPhone run
 

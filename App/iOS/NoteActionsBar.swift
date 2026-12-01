@@ -2,23 +2,17 @@ import SwiftUI
 
 /// Bottom row of note actions, in the style of a mail app's message toolbar.
 struct NoteActionsBar: View {
-    let isStarred: Bool
     let onDelete: () -> Void
     let onMove: () -> Void
-    let onStar: () -> Void
     var disabled = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 0) {
             action("Delete", systemImage: "trash", identifier: "deleteNoteButton",
-                   hint: "Moves this note to Recently deleted", perform: onDelete)
+                   hint: "Moves this note to Recently deleted, where it can be restored", perform: onDelete)
             action("Move", systemImage: "folder", identifier: "moveNoteButton",
                    hint: "Choose the Areas this note belongs to", perform: onMove)
-            action(isStarred ? "Unstar" : "Star", systemImage: isStarred ? "star.fill" : "star",
-                   identifier: "starNoteButton", hint: "Marks this note for later review", perform: onStar)
-                .accessibilityValue(isStarred ? "Starred" : "Not starred")
-                .foregroundStyle(isStarred ? Color.orange : Color.primary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

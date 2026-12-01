@@ -1,8 +1,10 @@
 import CoreData
+import CryptoKit
 import XCTest
 @testable import MyBrainApp
 
-/// Star, Recently deleted, Restore, Delete permanently and the V6→V7 upgrade.
+/// Delete (to Recently deleted) and Restore, built on the version 7 deletion marker.
+/// Deleting is recoverable: nothing in the note is removed and nothing is purged.
 @MainActor
 final class NoteActionsTests: XCTestCase {
     private func root() throws -> URL {
@@ -23,206 +25,131 @@ final class NoteActionsTests: XCTestCase {
         return note
     }
 
-    func testStarPersistsWithoutChangingTextDateOrRevision() async throws {
-        let url = try root().appendingPathComponent("Library.sqlite")
-        let repo = try await NoteRepository.open(at: url)
-        let original = try await repo.save(id: UUID(), title: "Idea", content: "Review later", expectedRevision: nil)
-        let starred = try await repo.setStarred(id: original.id, isStarred: true)
-        XCTAssertTrue(starred.isStarred)
-        XCTAssertEqual(starred.revision, original.revision)
-        XCTAssertEqual(starred.updatedAt, original.updatedAt)
-        XCTAssertEqual(starred.content, original.content)
-        let repeated = try await repo.setStarred(id: original.id, isStarred: true)
-        XCTAssertEqual(repeated, starred)
-        try await repo.close()
-
-        let reopened = try await NoteRepository.open(at: url)
-        let afterRelaunch = try await reopened.notes()
-        XCTAssertEqual(afterRelaunch, [starred])
-        let unstarred = try await reopened.setStarred(id: original.id, isStarred: false)
-        XCTAssertEqual(unstarred, original)
-        try await reopened.close()
-        let final = try await NoteRepository.open(at: url)
-        let finalNotes = try await final.notes()
-        XCTAssertEqual(finalNotes, [original])
-        try await final.close()
+    private func sha256(_ url: URL) throws -> String {
+        SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func testDeleteMovesToRecentlyDeletedAndRestoreKeepsEverything() async throws {
+    /// A voice note with title, body, transcript, two Areas, pin and a photo.
+    private func fullNote(_ repo: NoteRepository) async throws -> (note: Note, audioURL: URL, audioHash: String) {
+        _ = try await repo.areaPersistence.load(legacy: nil)
+        var note = try await recording(repo, title: "Trip")
+        let asset = try XCTUnwrap(note.audio)
+        note = try await repo.save(id: note.id, title: "Trip", content: "Pack the tent", expectedRevision: note.revision)
+        note = try await repo.setPinned(id: note.id, isPinned: true)
+        note = try await repo.addMedia(try ModelV7Tests.mediaFile(repo.mediaVault, noteID: note.id))
+        _ = try await repo.areaPersistence.assign(noteID: note.id, areaIDs: ["initial-lavender", "initial-mint"])
+        let attempt = try await repo.transcriptPersistence.begin(asset: asset, locale: "en-US", engine: "fixture", runtimeVersion: "1")
+        try await repo.transcriptPersistence.markRunning(attempt)
+        _ = try await repo.transcriptPersistence.finish(attempt, text: "synthetic campfire transcript")
+        let audioURL = try await repo.audioVault.verifiedURL(asset)
+        return (note, audioURL, try sha256(audioURL))
+    }
+
+    func testDeleteHidesNoteKeepsEverythingAndRestoreIsExactAcrossRelaunch() async throws {
         let url = try root().appendingPathComponent("Library.sqlite")
         let repo = try await NoteRepository.open(at: url)
-        _ = try await repo.areaPersistence.load(legacy: nil)
         let kept = try await repo.save(id: UUID(), title: "Keep", content: "Stays in the library", expectedRevision: nil)
-        var note = try await repo.save(id: UUID(), title: "Trip", content: "Pack the tent", expectedRevision: nil)
-        note = try await repo.setPinned(id: note.id, isPinned: true)
-        note = try await repo.setStarred(id: note.id, isStarred: true)
-        _ = try await repo.areaPersistence.assign(noteID: note.id, areaIDs: ["initial-lavender", "initial-mint"])
+        let (original, audioURL, audioHash) = try await fullNote(repo)
+        let asset = try XCTUnwrap(original.audio)
 
-        let deleted = try await repo.moveToRecentlyDeleted(id: note.id)
+        let deleted = try await repo.delete(noteID: original.id)
         XCTAssertNotNil(deleted.deletedAt)
+        let repeated = try await repo.delete(noteID: original.id)
+        XCTAssertEqual(repeated, deleted, "Deleting twice changes nothing")
+        // Hidden from the library, text search, transcript search and Areas.
         let live = try await repo.notes()
         XCTAssertEqual(live.map(\.id), [kept.id])
-        let searched = try await repo.notes(matching: "tent")
-        XCTAssertTrue(searched.isEmpty)
+        let byText = try await repo.notes(matching: "tent")
+        XCTAssertTrue(byText.isEmpty)
+        let byTranscript = try await repo.notes(matching: "campfire")
+        XCTAssertTrue(byTranscript.isEmpty)
+        let hiddenCatalog = try await repo.areaPersistence.load(legacy: nil)
+        XCTAssertNil(hiddenCatalog.memberships[original.id])
+        // Nothing is removed from disk.
+        XCTAssertEqual(try sha256(audioURL), audioHash)
         try await repo.close()
 
         let reopened = try await NoteRepository.open(at: url)
-        let bin = try await reopened.deletedNotes()
+        let bin = try await reopened.recentlyDeletedNotes()
         XCTAssertEqual(bin, [deleted])
-        let restored = try await reopened.restoreDeleted(id: note.id)
-        XCTAssertNil(restored.deletedAt)
-        XCTAssertTrue(restored.isPinned)
-        XCTAssertTrue(restored.isStarred)
-        XCTAssertEqual(restored.content, "Pack the tent")
-        XCTAssertEqual(restored.revision, note.revision)
-        let catalog = try await reopened.areaPersistence.load(legacy: nil)
-        XCTAssertEqual(catalog.memberships[note.id], ["initial-lavender", "initial-mint"])
+        // A deleted note's audio is not stray, and it refuses changes and new transcriptions.
+        let referenced = try await reopened.referencedAudioIDs()
+        XCTAssertTrue(referenced.contains(asset.id))
+        let stray = try await reopened.audioVault.hasUnreferencedFiles(knownIDs: referenced)
+        XCTAssertFalse(stray)
+        do { _ = try await reopened.save(id: original.id, title: "x", content: "y", expectedRevision: deleted.revision); XCTFail("Edited a deleted note") }
+        catch { XCTAssertEqual(error as? NoteStoreError, .missingNote) }
+        do { _ = try await reopened.transcriptPersistence.begin(asset: asset, locale: "en-GB", engine: "fixture", runtimeVersion: "1"); XCTFail("Transcribed a deleted note") }
+        catch { XCTAssertEqual(error as? NoteStoreError, .missingNote) }
+
+        let restored = try await reopened.restore(noteID: original.id)
+        XCTAssertEqual(restored, original, "Restore puts back every field exactly")
         try await reopened.close()
 
         let final = try await NoteRepository.open(at: url)
-        let finalNotes = try await final.notes(matching: "tent")
-        XCTAssertEqual(finalNotes, [restored])
-        let emptyBin = try await final.deletedNotes()
+        let finalNotes = try await final.notes(matching: "campfire")
+        XCTAssertEqual(finalNotes, [original])
+        let finalCatalog = try await final.areaPersistence.load(legacy: nil)
+        XCTAssertEqual(finalCatalog.memberships[original.id], ["initial-lavender", "initial-mint"])
+        let transcripts = try await final.transcriptPersistence.transcripts(noteID: original.id)
+        XCTAssertEqual(transcripts.map(\.text), ["synthetic campfire transcript"])
+        let media = try await final.media(noteID: original.id)
+        XCTAssertEqual(media, original.media)
+        let finalAudio = try await final.audioVault.verifiedURL(asset)
+        XCTAssertEqual(try sha256(finalAudio), audioHash)
+        let emptyBin = try await final.recentlyDeletedNotes()
         XCTAssertTrue(emptyBin.isEmpty)
         try await final.close()
     }
 
-    func testDeleteNeverRemovesAudioAndPermanentDeleteNeedsRecentlyDeleted() async throws {
-        let base = try root()
-        let url = base.appendingPathComponent("Library.sqlite")
-        let repo = try await NoteRepository.open(at: url)
-        _ = try await repo.areaPersistence.load(legacy: nil)
-        let voice = try await recording(repo, title: "Voice memo")
-        let asset = try XCTUnwrap(voice.audio)
-        _ = try await repo.areaPersistence.assign(noteID: voice.id, areaIDs: ["initial-lavender"])
-        let attempt = try await repo.transcriptPersistence.begin(asset: asset, locale: "en-US", engine: "fixture", runtimeVersion: "1")
-        try await repo.transcriptPersistence.markRunning(attempt)
-        _ = try await repo.transcriptPersistence.finish(attempt, text: "synthetic transcript")
-        let file = base.appendingPathComponent("Audio").appendingPathComponent(asset.relativePath)
-
-        // A live note cannot be deleted permanently.
-        do {
-            try await repo.deletePermanently(id: voice.id)
-            XCTFail("Permanent delete must need Recently deleted first")
-        } catch {
-            XCTAssertEqual(error as? NoteStoreError, .notInRecentlyDeleted)
-        }
-        _ = try await repo.moveToRecentlyDeleted(id: voice.id)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "Moving to Recently deleted keeps the original")
-        let referenced = try await repo.referencedAudioIDs()
-        XCTAssertEqual(referenced, [asset.id])
-        try await repo.close()
-
-        let reopened = try await NoteRepository.open(at: url)
-        try await reopened.deletePermanently(id: voice.id)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        let remainingTranscripts = try await reopened.transcriptPersistence.transcripts(noteID: voice.id)
-        XCTAssertTrue(remainingTranscripts.isEmpty)
-        let catalog = try await reopened.areaPersistence.load(legacy: nil)
-        XCTAssertNil(catalog.memberships[voice.id])
-        let remaining = try await reopened.referencedAudioIDs()
-        XCTAssertTrue(remaining.isEmpty)
-        try await reopened.close()
-
-        let final = try await NoteRepository.open(at: url)
-        let live = try await final.notes()
-        let bin = try await final.deletedNotes()
-        XCTAssertTrue(live.isEmpty)
-        XCTAssertTrue(bin.isEmpty)
-        let recovery = try await final.audioVault.recover()
-        XCTAssertTrue(recovery.drafts.isEmpty, "Recovery must not bring a permanently deleted recording back")
-        try await final.close()
-    }
-
-    func testFailedStarAndDeleteKeepCommittedState() async throws {
+    func testFailedDeleteAndRestoreKeepCommittedState() async throws {
         let url = try root().appendingPathComponent("Library.sqlite")
         let gate = ActionFaultGate()
         let repo = try await NoteRepository.open(at: url, beforeCommit: { @Sendable in try gate.check() })
         let note = try await repo.save(id: UUID(), title: "Fragile", content: "Text", expectedRevision: nil)
         gate.arm()
-        do { _ = try await repo.setStarred(id: note.id, isStarred: true); XCTFail("Star should fail") }
-        catch { XCTAssertEqual(error as? NoteStoreError, .saveFailed) }
-        gate.arm()
-        do { _ = try await repo.moveToRecentlyDeleted(id: note.id); XCTFail("Delete should fail") }
+        do { _ = try await repo.delete(noteID: note.id); XCTFail("Delete should fail") }
         catch { XCTAssertEqual(error as? NoteStoreError, .saveFailed) }
         let unchanged = try await repo.notes()
         XCTAssertEqual(unchanged, [note])
-        _ = try await repo.moveToRecentlyDeleted(id: note.id)
+        let deleted = try await repo.delete(noteID: note.id)
         gate.arm()
-        do { try await repo.deletePermanently(id: note.id); XCTFail("Permanent delete should fail") }
+        do { _ = try await repo.restore(noteID: note.id); XCTFail("Restore should fail") }
         catch { XCTAssertEqual(error as? NoteStoreError, .saveFailed) }
-        let bin = try await repo.deletedNotes()
-        XCTAssertEqual(bin.map(\.id), [note.id])
-        try await repo.close()
-    }
-
-    func testV6StoreUpgradesToV7WithoutChangingNotes() async throws {
-        let base = try root()
-        let url = base.appendingPathComponent("Library.sqlite")
-        let compiled = try XCTUnwrap(Bundle(for: NoteRepository.self).url(forResource: "MyBrainModel", withExtension: "momd"))
-        let v6 = try XCTUnwrap(NSManagedObjectModel(contentsOf: compiled.appendingPathComponent("MyBrainModelV6.mom")))
-        XCTAssertNil(v6.entitiesByName["StoredNote"]?.attributesByName["starredAt"])
-        let container = NSPersistentContainer(name: "V6Fixture", managedObjectModel: v6)
-        container.persistentStoreDescriptions = [NSPersistentStoreDescription(url: url)]
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            container.loadPersistentStores { _, error in if let error { c.resume(throwing: error) } else { c.resume() } }
-        }
-        let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
-        let context = container.newBackgroundContext()
-        try await context.perform {
-            let note = NSEntityDescription.insertNewObject(forEntityName: "StoredNote", into: context)
-            let fields: [String: Any] = ["id": id, "title": "Old", "content": "Café 🧠 https://example.com", "capturedText": "",
-                "sourceURLsJSON": "[]", "createdAt": date, "updatedAt": date, "captureMethod": "text",
-                "sourcePlatform": "iOS", "revision": Int64(4), "schemaVersion": Int64(1), "isPinned": true]
-            for (key, value) in fields { note.setValue(value, forKey: key) }
-            try context.save()
-        }
-        for store in container.persistentStoreCoordinator.persistentStores {
-            try container.persistentStoreCoordinator.remove(store)
-        }
-
-        let repo = try await NoteRepository.open(at: url)
-        let upgraded = try await repo.notes()
-        let note = try XCTUnwrap(upgraded.first)
-        XCTAssertEqual(upgraded.count, 1)
-        XCTAssertEqual(note.id, id)
-        XCTAssertEqual(note.title, "Old")
-        XCTAssertEqual(note.content, "Café 🧠 https://example.com")
-        XCTAssertEqual(note.updatedAt, date)
-        XCTAssertEqual(note.revision, 4)
-        XCTAssertTrue(note.isPinned)
-        XCTAssertFalse(note.isStarred)
-        XCTAssertNil(note.deletedAt)
-        let starred = try await repo.setStarred(id: id, isStarred: true)
-        XCTAssertTrue(starred.isStarred)
-        try await repo.close()
-    }
-
-    func testBackupKeepsStarAndRecentlyDeletedAndReadsOlderBackups() async throws {
-        let base = try root()
-        let repo = try await NoteRepository.open(at: base.appendingPathComponent("Source/Library.sqlite"))
-        _ = try await repo.areaPersistence.load(legacy: nil)
-        let starred = try await repo.setStarred(id: try await repo.save(id: UUID(), title: "", content: "Starred", expectedRevision: nil).id, isStarred: true)
-        let deleted = try await repo.moveToRecentlyDeleted(id: try await repo.save(id: UUID(), title: "", content: "Binned", expectedRevision: nil).id)
-        let snapshot = try await repo.portablePersistence.snapshot(libraryID: UUID())
-        try await repo.close()
-
-        let encoded = try JSONEncoder().encode(snapshot)
-        let decoded = try JSONDecoder().decode(PortableLibrary.self, from: encoded)
-        let target = try await NoteRepository.open(at: base.appendingPathComponent("Restored/Library.sqlite"))
-        try await target.portablePersistence.install(decoded)
-        let live = try await target.notes()
-        let bin = try await target.deletedNotes()
-        XCTAssertEqual(live, [starred])
+        let bin = try await repo.recentlyDeletedNotes()
         XCTAssertEqual(bin, [deleted])
-        try await target.close()
+        do { _ = try await repo.delete(noteID: UUID()); XCTFail("Deleted a missing note") }
+        catch { XCTAssertEqual(error as? NoteStoreError, .missingNote) }
+        try await repo.close()
+    }
 
-        // A note written before version 7 has neither key and decodes as live and unstarred.
-        var plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(starred)) as! [String: Any]
-        plain.removeValue(forKey: "starredAt")
-        let old = try JSONDecoder().decode(Note.self, from: JSONSerialization.data(withJSONObject: plain))
-        XCTAssertFalse(old.isStarred)
-        XCTAssertNil(old.deletedAt)
+    func testBackupExportThenRestoreKeepsDeletedNoteRestorable() async throws {
+        let base = try root()
+        let libraryID = UUID()
+        let repo = try await NoteRepository.open(at: base.appendingPathComponent("Source/Library.sqlite"))
+        let live = try await repo.save(id: UUID(), title: "", content: "Live note", expectedRevision: nil)
+        let (original, _, audioHash) = try await fullNote(repo)
+        let deleted = try await repo.delete(noteID: original.id)
+        let backup = base.appendingPathComponent("Backup")
+        let exported = try await LocalBackup.export(repo, libraryID: libraryID, to: backup)
+        try await repo.close()
+        XCTAssertEqual(exported.notes.first { $0.id == original.id }?.deletedAt, deleted.deletedAt)
+
+        let destination = base.appendingPathComponent("Restored")
+        _ = try await LocalBackup.restore(from: backup, to: destination)
+        let target = try await NoteRepository.open(at: destination.appendingPathComponent("Library.sqlite"))
+        let visible = try await target.notes()
+        XCTAssertEqual(visible, [live])
+        let bin = try await target.recentlyDeletedNotes()
+        XCTAssertEqual(bin, [deleted])
+        let restored = try await target.restore(noteID: original.id)
+        XCTAssertEqual(restored, original)
+        let asset = try XCTUnwrap(restored.audio)
+        let restoredAudio = try await target.audioVault.verifiedURL(asset)
+        XCTAssertEqual(try sha256(restoredAudio), audioHash)
+        let catalog = try await target.areaPersistence.load(legacy: nil)
+        XCTAssertEqual(catalog.memberships[original.id], ["initial-lavender", "initial-mint"])
+        try await target.close()
     }
 }
 

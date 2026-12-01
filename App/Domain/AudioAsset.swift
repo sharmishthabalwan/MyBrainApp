@@ -38,7 +38,7 @@ struct AudioDraft: Codable, Equatable, Sendable, Identifiable {
 }
 
 enum AudioCaptureError: LocalizedError {
-    case unavailable, invalidRecording, changedFile, permissionDenied, inputUnavailable, simulatorInputPreparation, recordingFailed, alreadySaved
+    case unavailable, invalidRecording, changedFile, permissionDenied, inputUnavailable, simulatorInputPreparation, recordingFailed, alreadySaved, recordingInProgress
 
     var errorDescription: String? {
         switch self {
@@ -55,6 +55,7 @@ enum AudioCaptureError: LocalizedError {
             #endif
         case .recordingFailed: "Recording could not start. No recording has been reported as saved."
         case .alreadySaved: "This recording is already saved. Open it from your library."
+        case .recordingInProgress: "Save or delete the voice note you are recording before playing another one."
         }
     }
 }

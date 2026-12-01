@@ -32,10 +32,8 @@ struct NoteDetailView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    NoteActionsBar(isStarred: note.isStarred,
-                                   onDelete: { confirmingDelete = true },
+                    NoteActionsBar(onDelete: { requestDelete(note) },
                                    onMove: { showingMove = true },
-                                   onStar: { toggleStar(note) },
                                    disabled: draft.saving || leaving || actionBusy)
                 }
                 .sheet(isPresented: $showingMove) {
@@ -46,7 +44,7 @@ struct NoteDetailView: View {
                         .accessibilityIdentifier("confirmDeleteNoteButton")
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("It moves to Recently deleted in the Areas tab, where you can restore it. Its audio is kept.")
+                    Text("It moves to Recently deleted, where you can restore it. Its text, recordings, transcripts, Areas and media are all kept.")
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -99,10 +97,10 @@ struct NoteDetailView: View {
                 .disabled(draft.saving)
                 .accessibilityLabel("Title, optional")
                 .accessibilityIdentifier("noteTitleField")
-            Text(note.updatedAt, format: .dateTime.day().month(.wide).year().hour().minute())
+            Text(note.textEditedAt, format: .dateTime.day().month(.wide).year().hour().minute())
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Last edited " + note.updatedAt.formatted())
+                .accessibilityLabel("Last edited " + note.textEditedAt.formatted())
             if let error = draft.error {
                 Text(error).font(.footnote).accessibilityIdentifier("inlineSaveError")
                 Button("Retry save", action: saveAndGoBack)
@@ -153,18 +151,21 @@ struct NoteDetailView: View {
         }
     }
 
-    private func toggleStar(_ note: Note) {
-        let requested = !note.isStarred
-        actionBusy = true
+    /// A note cannot be deleted while a recording for it is still being captured or saved.
+    private func requestDelete(_ note: Note) {
         actionError = nil
-        Task {
-            defer { actionBusy = false }
-            do { try await store.setStarred(id: noteID, isStarred: requested) }
-            catch { actionError = "Could not save the star. Try again." }
+        let recordingIDs = Set(note.recordings.map(\.id)).union([note.id])
+        let recordingBusy = !store.activeRecordingIDs.isDisjoint(with: recordingIDs)
+            || store.recorder.phase == .saving
+        guard !recordingBusy else {
+            actionError = "A recording is still being saved. Delete the note once it has finished."
+            return
         }
+        confirmingDelete = true
     }
 
-    /// Saves any edit first, so the note in Recently deleted holds the latest text.
+    /// Saves any edit first and deletes only once that save has finished, so the note in Recently
+    /// deleted holds the latest text and is never deleted part-way through a save.
     private func deleteAndGoBack() {
         guard !leaving else { return }
         leaving = true
@@ -175,7 +176,7 @@ struct NoteDetailView: View {
             defer { leaving = false }
             guard await draft.save(using: store.persistInlineNote) else { return }
             do {
-                try await store.moveToRecentlyDeleted(id: noteID)
+                try await store.delete(noteID: noteID)
                 store.releaseDraft(draft)
                 dismiss()
             } catch {

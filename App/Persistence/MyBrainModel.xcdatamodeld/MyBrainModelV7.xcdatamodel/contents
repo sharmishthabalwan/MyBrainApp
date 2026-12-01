@@ -13,12 +13,13 @@
     <attribute name="revision" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
     <attribute name="schemaVersion" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
     <attribute name="capturePayloadDigest" optional="YES" attributeType="String" />
-    <relationship name="audio" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="AudioAsset" inverseName="note" inverseEntity="AudioAsset" />
+    <relationship name="audio" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="AudioAsset" inverseName="note" inverseEntity="AudioAsset" />
     <relationship name="transcripts" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Transcript" inverseName="note" inverseEntity="Transcript" />
     <relationship name="areaMemberships" optional="YES" destinationEntity="AreaMembership" inverseName="note" inverseEntity="AreaMembership" deletionRule="Cascade" toMany="YES" />
     <attribute name="isPinned" attributeType="Boolean" optional="YES" defaultValueString="NO" usesScalarValueType="YES" />
-    <attribute name="starredAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="textEditedAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
     <attribute name="deletedAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <relationship name="media" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="MediaAsset" inverseName="note" inverseEntity="MediaAsset" />
   </entity>
   <entity name="AudioAsset" representedClassName="NSManagedObject" syncable="YES">
     <attribute name="id" optional="YES" attributeType="UUID" />
@@ -31,6 +32,7 @@
     <attribute name="channels" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
     <attribute name="byteCount" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
     <attribute name="checksum" optional="YES" attributeType="String" />
+    <attribute name="position" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
     <relationship name="note" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="StoredNote" inverseName="audio" inverseEntity="StoredNote" />
     <relationship name="transcripts" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Transcript" inverseName="audio" inverseEntity="Transcript" />
   </entity>
@@ -64,6 +66,23 @@
     <attribute name="origin" attributeType="String" optional="YES" defaultValueString="manual" />
     <relationship name="area" optional="YES" destinationEntity="LocalArea" inverseName="memberships" inverseEntity="LocalArea" deletionRule="Nullify" maxCount="1" />
     <relationship name="note" optional="YES" destinationEntity="StoredNote" inverseName="areaMemberships" inverseEntity="StoredNote" deletionRule="Nullify" maxCount="1" />
+  </entity>
+  <entity name="MediaAsset" representedClassName="NSManagedObject" syncable="YES">
+    <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO" />
+    <attribute name="noteID" optional="YES" attributeType="UUID" usesScalarValueType="NO" />
+    <attribute name="kind" optional="YES" attributeType="String" />
+    <attribute name="relativePath" optional="YES" attributeType="String" />
+    <attribute name="originalFilename" optional="YES" attributeType="String" />
+    <attribute name="uniformType" optional="YES" attributeType="String" />
+    <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO" />
+    <attribute name="position" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="byteCount" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="checksum" optional="YES" attributeType="String" />
+    <attribute name="pixelWidth" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="pixelHeight" optional="YES" attributeType="Integer 64" defaultValueString="0" usesScalarValueType="YES" />
+    <attribute name="orientation" optional="YES" attributeType="Integer 64" defaultValueString="1" usesScalarValueType="YES" />
+    <attribute name="duration" optional="YES" attributeType="Double" defaultValueString="0" usesScalarValueType="YES" />
+    <relationship name="note" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="StoredNote" inverseName="media" inverseEntity="StoredNote" />
   </entity>
   <entity name="AreaImportMarker" representedClassName="NSManagedObject" syncable="YES">
     <attribute name="key" attributeType="String" optional="YES" />
