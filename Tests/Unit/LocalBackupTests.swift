@@ -301,6 +301,143 @@ final class LocalBackupTests: XCTestCase {
         try await f.repository.close()
     }
 
+    func testVersion7BackupCarriesRecordingsMediaAndNewFieldsThroughRestore() async throws {
+        let f = try await fixture()
+        let first = try XCTUnwrap(f.audio)
+        let second = try await ModelV7Tests.recording(f.repository.audioVault, noteID: first.noteID)
+        _ = try await f.repository.appendRecording(second, toNote: first.noteID)
+        let attempt = try await f.repository.transcriptPersistence.begin(asset: second, locale: "en-IN", engine: "fixture.generated", runtimeVersion: "test-1")
+        try await f.repository.transcriptPersistence.markRunning(attempt)
+        _ = try await f.repository.transcriptPersistence.finish(attempt, text: "Second synthetic transcript")
+        let photo = try ModelV7Tests.mediaFile(f.repository.mediaVault, noteID: f.note.id, seed: "photo")
+        let video = try ModelV7Tests.mediaFile(f.repository.mediaVault, noteID: f.note.id, kind: .video, seed: "video")
+        _ = try await f.repository.addMedia(photo)
+        _ = try await f.repository.addMedia(video)
+        _ = try await f.repository.reorderMedia(noteID: f.note.id, order: [video.id, photo.id])
+        let (backup, expected) = try await export(f)
+        XCTAssertEqual(expected.format, "jot.snapshot.v2")
+        let voice = try XCTUnwrap(expected.notes.first { $0.id == first.noteID })
+        XCTAssertEqual(voice.recordings, [first, second])
+        XCTAssertEqual(expected.notes.first { $0.id == f.note.id }?.media, [video, photo])
+        let markdown = try String(contentsOf: XCTUnwrap(FileManager.default.contentsOfDirectory(at: backup.appendingPathComponent("Notes"), includingPropertiesForKeys: nil)
+            .first { $0.lastPathComponent.contains(f.note.id.uuidString) }), encoding: .utf8)
+        XCTAssertTrue(markdown.contains("![Photo](../Attachments/" + photo.id.uuidString + ".jpg)"))
+        XCTAssertTrue(markdown.contains("[Video](../Attachments/" + video.id.uuidString + ".mov)"))
+        let photoBytes = try Data(contentsOf: f.repository.mediaVault.url(for: photo))
+        try await f.repository.close()
+        try FileManager.default.removeItem(at: f.root.appendingPathComponent("Source"))
+
+        let destination = f.root.appendingPathComponent("Restored")
+        let receipt = try await LocalBackup.restore(from: backup, to: destination)
+        XCTAssertEqual(receipt, expected)
+        for _ in 0..<2 {
+            let reopened = try await NoteRepository.open(at: destination.appendingPathComponent("Library.sqlite"))
+            let actual = try await reopened.portablePersistence.snapshot(libraryID: f.libraryID)
+            equalState(actual, expected)
+            let restored = try XCTUnwrap(actual.notes.first { $0.id == f.note.id })
+            XCTAssertEqual(restored.textEditedAt, expected.notes.first { $0.id == f.note.id }?.textEditedAt)
+            let photoURL = try await reopened.mediaVault.verifiedURL(photo)
+            XCTAssertEqual(try Data(contentsOf: photoURL), photoBytes)
+            _ = try await reopened.audioVault.verifiedURL(second)
+            let search = try await reopened.notes(matching: "Second synthetic")
+            XCTAssertEqual(search.map(\.id), [first.noteID])
+            try await reopened.close()
+        }
+        try noStaging(f.root)
+    }
+
+    func testDeletionMarkerAndChangedMediaAreHandledByBackup() async throws {
+        let f = try await fixture(audio: false)
+        let photo = try ModelV7Tests.mediaFile(f.repository.mediaVault, noteID: f.note.id)
+        _ = try await f.repository.addMedia(photo)
+        try Data("changed after saving".utf8).write(to: f.repository.mediaVault.url(for: photo))
+        let refused = f.root.appendingPathComponent("Refused")
+        do { _ = try await LocalBackup.export(f.repository, libraryID: f.libraryID, to: refused); XCTFail("Exported a changed photo") }
+        catch { XCTAssertEqual(error as? PortableError, .changedFile) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: refused.path))
+        // Put the photo back as saved; then a note with the deletion marker is carried through restore.
+        try await f.repository.close()
+        try Data(("synthetic photo " + photo.id.uuidString).utf8).write(to: f.repository.mediaVault.url(for: photo))
+        let other = try await NoteRepository.open(at: f.root.appendingPathComponent("Source/Library.sqlite"))
+        let hidden = try await other.save(id: UUID(), title: "Marked", content: "Marked text", expectedRevision: nil)
+        try await other.close()
+        let deletedAt = Date(timeIntervalSinceReferenceDate: 790_000_000.5)
+        try await ModelV7Tests.markDeleted(storeURL: f.root.appendingPathComponent("Source/Library.sqlite"), id: hidden.id, at: deletedAt)
+        let repository = try await NoteRepository.open(at: f.root.appendingPathComponent("Source/Library.sqlite"))
+        let backup = f.root.appendingPathComponent("Backup")
+        let expected = try await LocalBackup.export(repository, libraryID: f.libraryID, to: backup)
+        try await repository.close()
+        XCTAssertEqual(expected.notes.first { $0.id == hidden.id }?.deletedAt, deletedAt)
+        let destination = f.root.appendingPathComponent("Restored")
+        _ = try await LocalBackup.restore(from: backup, to: destination)
+        let restored = try await NoteRepository.open(at: destination.appendingPathComponent("Library.sqlite"))
+        let visible = try await restored.notes()
+        XCTAssertEqual(visible.map(\.id), [f.note.id])
+        let all = try await restored.portablePersistence.snapshot(libraryID: f.libraryID)
+        equalState(all, expected)
+        try await restored.close()
+        try noStaging(f.root)
+    }
+
+    /// A backup written by the version 6 app (format 1), generated once with that code and kept
+    /// under Tests/Fixtures/V6Backup. It must still restore unchanged into a version 7 library.
+    func testVersion6BackupFixtureStillRestores() async throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/V6Backup", isDirectory: true)
+        let root = try directory()
+        let source = root.appendingPathComponent("V6Backup")
+        try FileManager.default.copyItem(at: fixture, to: source)
+        let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: source.appendingPathComponent("manifest.json"))) as! [String: Any]
+        XCTAssertEqual((manifest["library"] as! [String: Any])["format"] as? String, "jot.snapshot.v1")
+        let destination = root.appendingPathComponent("Restored")
+        let receipt = try await LocalBackup.restore(from: source, to: destination)
+        XCTAssertEqual(receipt.format, "jot.snapshot.v1")
+        XCTAssertEqual(receipt.notes.count, 3)
+        let repository = try await NoteRepository.open(at: destination.appendingPathComponent("Library.sqlite"))
+        let notes = try await repository.notes()
+        XCTAssertEqual(notes.count, 3)
+        for note in notes {
+            XCTAssertEqual(note.textEditedAt, note.updatedAt)
+            XCTAssertNil(note.deletedAt)
+            XCTAssertTrue(note.media.isEmpty)
+            XCTAssertLessThanOrEqual(note.recordings.count, 1)
+        }
+        let pinned = try XCTUnwrap(notes.first { $0.id == UUID(uuidString: "11111111-1111-4111-8111-111111111111") })
+        XCTAssertTrue(pinned.isPinned)
+        XCTAssertEqual(pinned.title, "Synthetic pinned")
+        XCTAssertEqual(pinned.revision, 2)
+        let voice = try XCTUnwrap(notes.first { !$0.recordings.isEmpty })
+        let audio = try XCTUnwrap(voice.audio)
+        let original = try Data(contentsOf: source.appendingPathComponent("Attachments/" + audio.id.uuidString + ".m4a"))
+        let audioURL = try await repository.audioVault.verifiedURL(audio)
+        XCTAssertEqual(try Data(contentsOf: audioURL), original)
+        let transcripts = try await repository.transcriptPersistence.transcripts(noteID: voice.id)
+        XCTAssertEqual(transcripts.map(\.text), ["Synthetic transcript for the version six fixture"])
+        let areas = try await repository.areaPersistence.load(legacy: nil)
+        XCTAssertEqual(areas.areas.map(\.name), ["Projects", "Fitness"])
+        XCTAssertEqual(areas.memberships[pinned.id], ["custom-work", "initial-mint"])
+        XCTAssertEqual(areas.memberships[voice.id], ["initial-mint"])
+        // A new backup of the restored library is written as format 2 and restores too.
+        let again = try await LocalBackup.export(repository, libraryID: receipt.libraryID, to: root.appendingPathComponent("Again"))
+        XCTAssertEqual(again.format, "jot.snapshot.v2")
+        try await repository.close()
+        let second = try await LocalBackup.restore(from: root.appendingPathComponent("Again"), to: root.appendingPathComponent("Restored2"))
+        XCTAssertEqual(second.notes, receipt.notes)
+        try noStaging(root)
+    }
+
+    func testFormat1BackupCannotCarryVersion7OnlyContent() async throws {
+        let f = try await fixture()
+        let first = try XCTUnwrap(f.audio)
+        let second = try await ModelV7Tests.recording(f.repository.audioVault, noteID: first.noteID)
+        _ = try await f.repository.appendRecording(second, toNote: first.noteID)
+        var value = try await f.repository.portablePersistence.snapshot(libraryID: f.libraryID)
+        try value.validate()
+        value.format = "jot.snapshot.v1"
+        XCTAssertThrowsError(try value.validate())
+        try await f.repository.close()
+    }
+
     func testSourceAndDestinationOverlapIsRefusedWithoutChangingSource() async throws {
         let f = try await fixture(audio: false)
         let (backup, _) = try await export(f)

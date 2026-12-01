@@ -18,7 +18,7 @@ final class TranscriptPersistenceTests: XCTestCase {
         return url
     }
 
-    private func open(_ root: URL, version: Int = 6, gate: TranscriptFaultGate? = nil) async throws -> Stack {
+    private func open(_ root: URL, version: Int = 7, gate: TranscriptFaultGate? = nil) async throws -> Stack {
         let compiled = try XCTUnwrap(Bundle(for: NoteRepository.self).url(forResource: "MyBrainModel", withExtension: "momd"))
         let model = try XCTUnwrap(NSManagedObjectModel(contentsOf: compiled.appendingPathComponent("MyBrainModelV\(version).mom")))
         let container = NSPersistentContainer(name: "TranscriptFixture", managedObjectModel: model)
@@ -256,7 +256,7 @@ final class TranscriptPersistenceTests: XCTestCase {
         try await close(stack)
     }
 
-    func testV1ThroughV5MigrateToV6WithoutChangingNoteFields() async throws {
+    func testV1ThroughV5MigrateToCurrentModelWithoutChangingNoteFields() async throws {
         for version in 1...5 {
             // Store model versions and individual note schema versions evolve separately.
             let noteVersion = Int64(min(version, 3))

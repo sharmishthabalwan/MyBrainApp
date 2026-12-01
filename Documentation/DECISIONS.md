@@ -28,6 +28,22 @@ Decided by the owner in the Architect session, answering "May pull requests merg
 - Exception: a change that is one-way on the owner's phone, such as a data-model migration, needs a backup export on the phone before that build is installed.
 - Each pull request carries a short owner test script.
 
+## 29 to 30 November 2026 · data model version 7
+
+Agreed by the owner in the Architect session on 29 November; built on branch `claude/cranky-davinci-54a8b5`:
+
+- **One combined, one-way migration to model version 7**, by Core Data's automatic (inferred) migration only. It adds several recordings per note, a media table for photos and videos, a separate text-edit time and a deletion marker. Sync bookkeeping stays outside the database. Watch and CarPlay captures need no new fields.
+- **No deletion feature.** The deletion marker only hides notes from reads; adding delete, Recently Deleted or purge is a separate owner decision.
+- **Library order uses the latest text edit.** Pinning, finishing a transcription, or adding a recording or media does not reorder notes.
+- **The precondition that pull request 6 and the recording rework merge first was withdrawn** (owner: testing on the phone should not block execution work). Version 7 was built on top of pull request 6's branch, which has since merged.
+
+Implementation choices made in this milestone, for owner and Architect review:
+
+- Existing notes get their text-edit time from `updatedAt` in a one-time fill the first time the version 7 app opens the library. Automatic migration cannot copy values, so this is the only step beyond it; it touches only that empty field.
+- `updatedAt` now means "last change of anything saved in the note"; `revision` still guards text edits only, so adding a recording does not invalidate an open editor.
+- Per-note `schemaVersion`: readers accept 1 to 4. A note is marked 4 only when it holds something only version 7 can store (a second recording or any photo or video). Other notes keep 1, 2 or 3, which still record how they were captured.
+- Backups are written as format 2. Format 1 backups (version 6 app) still restore, verified against a real fixture written by the version 6 code. A format 1 backup cannot claim version 7 content.
+
 ## 29 November 2026 · first iPhone run
 
 Decided by the owner while testing Jot on a real iPhone for the first time:

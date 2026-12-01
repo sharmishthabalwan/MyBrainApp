@@ -78,10 +78,10 @@ struct NoteDetailView: View {
                 .disabled(draft.saving)
                 .accessibilityLabel("Title, optional")
                 .accessibilityIdentifier("noteTitleField")
-            Text(note.updatedAt, format: .dateTime.day().month(.wide).year().hour().minute())
+            Text(note.textEditedAt, format: .dateTime.day().month(.wide).year().hour().minute())
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Last edited " + note.updatedAt.formatted())
+                .accessibilityLabel("Last edited " + note.textEditedAt.formatted())
             if let error = draft.error {
                 Text(error).font(.footnote).accessibilityIdentifier("inlineSaveError")
                 Button("Retry save", action: saveAndGoBack)

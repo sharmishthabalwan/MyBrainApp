@@ -411,7 +411,7 @@ final class LibraryStore: ObservableObject {
                     pending.append(draft) // A failed save stays for review; its files are kept.
                 }
             }
-            let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
+            let knownIDs = try await repository.referencedAudioIDs().union(recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
                 note("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
             }
