@@ -303,7 +303,9 @@ final class NoteRepository {
         }
     }
 
-    func saveRecording(_ asset: AudioAsset, title: String) async throws -> Note {
+    /// `content` is the new note's starting text (empty for a normal Save; a short app-written line
+    /// for a recording recovered after Jot was closed). An existing note is never overwritten.
+    func saveRecording(_ asset: AudioAsset, title: String, content: String = "") async throws -> Note {
         try asset.validate()
         _ = try await audioVault.verifiedURL(asset)
         let context = context
@@ -324,7 +326,7 @@ final class NoteRepository {
                 guard try context.fetch(assetRequest).isEmpty else { throw NoteStoreError.conflict }
                 let object = NSEntityDescription.insertNewObject(forEntityName: "StoredNote", into: context)
                 let now = Date()
-                let fields: [String: Any] = ["id": asset.noteID, "title": title, "content": "", "capturedText": "",
+                let fields: [String: Any] = ["id": asset.noteID, "title": title, "content": content, "capturedText": "",
                     "sourceURLsJSON": "[]", "createdAt": asset.createdAt, "updatedAt": now, "textEditedAt": now,
                     "captureMethod": "voice", "sourcePlatform": "iOS", "revision": Int64(1), "schemaVersion": Int64(3)]
                 for (key, value) in fields { object.setValue(value, forKey: key) }
