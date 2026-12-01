@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var showingEditor = false
     @State private var query = ""
     @State private var recordingRoute: RecordingRoute?
+    @State private var path: [UUID] = []
     @ObservedObject private var recorder: RecordingController
 
     @State private var showingSearch = false
@@ -41,7 +42,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if !store.isReady {
                     if store.isLoading || store.loadError == nil {
@@ -161,11 +162,6 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.regularMaterial)
                 }
-                if let error = store.audioRecoveryError {
-                    Text(error).font(.footnote).padding(.horizontal).accessibilityIdentifier("audioRecoveryError")
-                    Button("Retry recording recovery") { Task { await store.recoverRecordings() } }
-                        .padding(.horizontal).frame(minHeight: 44)
-                }
                 if !store.recoveredRecordings.isEmpty {
                     Text("Unfinished recordings").font(.headline).padding(.horizontal)
                     ScrollView {
@@ -183,7 +179,17 @@ struct LibraryView: View {
                 }.background(.regularMaterial)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
+                VStack(spacing: 8) {
+                    // One card at a time, above the capture bar, so it never covers the record control.
+                    if let notice = store.notices.first, !recorder.isActive {
+                        NoticeCard(notice: notice, perform: { handle($0, from: notice) },
+                                   dismiss: { store.dismissNotice(notice.id) })
+                            .id(notice.id) // each card is its own view, so its appearance is recorded
+                            .onAppear { store.noticeDidAppear(notice.id) }
+                            .padding(.horizontal, 16)
+                            .frame(maxWidth: 500)
+                            .transition(.opacity)
+                    }
                     if let notice = recorder.notice {
                         HStack(alignment: .top, spacing: 8) {
                             Text(notice).font(.footnote).multilineTextAlignment(.leading)
@@ -233,6 +239,22 @@ struct LibraryView: View {
         }
         .animation(.snappy(duration: 0.25), value: recorder.isActive)
         .animation(.easeInOut(duration: 0.25), value: recorder.notice)
+        .animation(.easeInOut(duration: 0.25), value: store.notices)
+    }
+
+    private func handle(_ action: JotNotice.Action, from notice: JotNotice) {
+        switch action {
+        case .openNote(let id):
+            store.dismissNotice(notice.id)
+            path = [id]
+        case .reviewRecording(let id):
+            if let draft = store.recoveredRecordings.first(where: { $0.id == id }) ?? store.recoveredRecordings.first {
+                recordingRoute = RecordingRoute(draft: draft)
+            }
+        case .retryRecovery:
+            store.dismissNotice(notice.id)
+            Task { await store.recoverRecordings() }
+        }
     }
 
     private var captureBar: some View {

@@ -2,6 +2,13 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 1 December 2026 · recovered recordings
+
+Decided by the owner after a real-iPhone force-quit mid-recording (audio and transcript survived):
+
+- **Recovered recordings save themselves.** When Jot finds a recording cut short because the app was closed, it saves it as a note and transcribes it automatically, exactly like a normal Save; the owner does not want to choose. The new note's text carries a plain, editable line such as "Recording stopped at 0:06 because Jot was closed." No new data-model field. Only cases that are unsafe to save automatically stay in manual review: a conflict with an existing note, a recording with no readable audio, or a save that fails.
+- **Recovery and similar messages use a proper notice card:** a title, a short description, one clear button and a close cross, on the same translucent glass as the recording controls. "Recording recovered" offers "Open note"; review cases offer "Review recording". It must not cover the record control.
+
 ## 30 November 2026 · recording review and parallel work
 
 After the first round of on-phone checks:
