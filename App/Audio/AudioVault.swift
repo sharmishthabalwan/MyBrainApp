@@ -176,17 +176,19 @@ actor AudioVault {
         try syncDirectory(root.appendingPathComponent("Staging"))
     }
 
-    static let keptPartMessage = "Part of a recording could not be read, probably because Jot was closed while it was recording. That part has been kept in Jot’s private files; the rest of the audio is available."
-
     /// `excluding` names a draft that is still being recorded; it is left untouched, as is any
     /// draft this vault started in this run. `issues` are combined, never overwritten.
     /// `keptParts` lists kept parts not yet reported; the caller marks them reported with
     /// `markKeptPartsReported` only once it has shown the message.
-    func recover(excluding excluded: Set<UUID> = []) throws -> (drafts: [AudioDraft], issue: String?, keptParts: [String]) {
+    /// `cutOff` names drafts that were still being recorded (or paused) when the app ended: their
+    /// parts had never been through Save. A draft left by a failed Save, or by an earlier build
+    /// without parts, is not in it.
+    func recover(excluding excluded: Set<UUID> = []) throws -> (drafts: [AudioDraft], issue: String?, keptParts: [String], cutOff: Set<UUID>) {
         try prepare()
         let active = excluded.union(capturing)
         var drafts: [AudioDraft] = []
         var issues: [String] = []
+        var cutOff: Set<UUID> = []
         func note(_ text: String) { if !issues.contains(text) { issues.append(text) } }
         let files = try manager.contentsOfDirectory(at: root.appendingPathComponent("Staging"), includingPropertiesForKeys: nil)
         for file in files where file.pathExtension == "m4a" {
@@ -200,6 +202,8 @@ actor AudioVault {
                       file.lastPathComponent == id.uuidString + ".json" else { throw AudioCaptureError.invalidRecording }
                 if active.contains(id) { continue }
                 var draft = try readJournal(id)
+                if draft.asset == nil, manager.fileExists(atPath: partsFolder(id).path),
+                   !manager.fileExists(atPath: stagingURL(id).path) { cutOff.insert(id) }
                 // Salvage only files the native decoder can actually reopen. Never erase failures.
                 if let ready = try? finish(draft) { draft = ready }
                 drafts.append(draft)
@@ -207,9 +211,9 @@ actor AudioVault {
                 note("Some recording recovery files could not be read. They have been retained.")
             }
         }
+        // Kept parts are returned on their own (not in `issue`), so a caller shows them once.
         let kept = (try? unreportedKeptParts(noteID: nil)) ?? []
-        if !kept.isEmpty { note(Self.keptPartMessage) }
-        return (drafts.sorted { $0.createdAt < $1.createdAt }, issues.isEmpty ? nil : issues.joined(separator: " "), kept)
+        return (drafts.sorted { $0.createdAt < $1.createdAt }, issues.isEmpty ? nil : issues.joined(separator: " "), kept, cutOff)
     }
 
     /// Parts set aside because they could not be read, filed under the note they belong to

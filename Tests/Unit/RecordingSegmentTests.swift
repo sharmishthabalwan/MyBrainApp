@@ -137,7 +137,8 @@ final class RecordingSegmentTests: XCTestCase {
         let recovered = try await AudioVault(root: root).recover()
         let found = try XCTUnwrap(recovered.drafts.first)
         XCTAssertEqual(try XCTUnwrap(found.asset).duration, 1.0, accuracy: 0.1)
-        XCTAssertNotNil(recovered.issue)
+        XCTAssertEqual(recovered.keptParts.count, 1)
+        XCTAssertNil(recovered.issue, "kept parts are reported on their own, not inside the joined issue")
         // Kept under the note it belongs to, never deleted, and reported only once.
         let kept = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Kept/\(draft.noteID.uuidString)").path)
         XCTAssertEqual(kept.count, 1)
@@ -229,30 +230,38 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.notes.first?.audio).duration, 0.6, accuracy: 0.3)
     }
 
-    func testKeptPartAndAStrayFileAreBothReportedAndNeitherHidesTheOther() async throws {
+    func testKeptPartAndAStrayFileEachGetACardAndTheKeptPartIsReportedOnlyOnceSeen() async throws {
         let url = try folder().appendingPathComponent("Library.sqlite")
-        let store = LibraryStore(testStoreURL: url)
-        Self.libraries.append(store)
-        await store.load()
-        let vault = try XCTUnwrap(store.audioVault)
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
         let draft = try await vault.begin()
         try tone(try await vault.nextPartURL(draft), seconds: 1)
         try Data(repeating: 7, count: 4096).write(to: try await vault.nextPartURL(draft))
-        _ = try await vault.finish(draft)
+        _ = try await vault.finish(draft) // as a Save that then failed to commit
         let root = await vault.root
         try Data("stray".utf8).write(to: root.appendingPathComponent("Files/stray.bin"))
-        let relaunched = LibraryStore(testStoreURL: url)
-        Self.libraries.append(relaunched)
-        await relaunched.load()
-        let message = try XCTUnwrap(relaunched.audioRecoveryError)
-        XCTAssertTrue(message.contains("Part of a recording could not be read"), message)
-        XCTAssertTrue(message.contains("Additional audio files"), message)
-        // Reported once: the next launch still mentions the stray file but not the kept part.
-        let third = LibraryStore(testStoreURL: url)
-        Self.libraries.append(third)
-        await third.load()
-        XCTAssertFalse(third.audioRecoveryError?.contains("Part of a recording") ?? false)
-        XCTAssertTrue(third.audioRecoveryError?.contains("Additional audio files") ?? false)
+        let second = await launch(url)
+        // The recording is saved, with a line that says only what is known.
+        XCTAssertEqual(second.notes.first?.content,
+                       "Recovered 0:01 of this recording after it was not saved. The rest couldn’t be read and was kept.")
+        let recovered = try XCTUnwrap(second.notices.first { $0.id.hasPrefix("recovered-") })
+        XCTAssertTrue(recovered.message.contains("Part of it couldn’t be read"), recovered.message)
+        let issue = try XCTUnwrap(second.notices.first { $0.id == "recovery-issue" })
+        XCTAssertEqual(issue.actionTitle, "Try again")
+        XCTAssertEqual(issue.action, .retryRecovery)
+        XCTAssertTrue(issue.message.contains("Additional audio files"), issue.message)
+        XCTAssertEqual(second.notices.filter { $0.message.contains("couldn’t be read") }.count, 1, "said once, not twice")
+        // Never shown (for example Jot was closed first): the kept part is told again next launch.
+        let third = await launch(url)
+        let kept = try XCTUnwrap(third.notices.first { $0.id.hasPrefix("kept-") })
+        XCTAssertEqual(kept.title, "Part of a recording couldn’t be read")
+        XCTAssertEqual(kept.action, .openNote(draft.noteID))
+        third.noticeDidAppear(kept.id)
+        try await Task.sleep(for: .milliseconds(300))
+        let fourth = await launch(url)
+        XCTAssertFalse(fourth.notices.contains { $0.id.hasPrefix("kept-") }, "reported once it was on screen")
+        XCTAssertTrue(fourth.notices.contains { $0.id == "recovery-issue" }, "the stray file is still mentioned")
+        XCTAssertEqual(fourth.notes.count, 1)
     }
 
     func testRecoveryNeverSeesADraftStartedInThisRun() async throws {
@@ -370,14 +379,14 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertEqual(relaunched.recoveredRecordings.count, 1)
         XCTAssertTrue(relaunched.notes.isEmpty)
         XCTAssertEqual(try XCTUnwrap(relaunched.recoveredRecordings.first?.asset).duration, 0.7, accuracy: 0.35)
-        XCTAssertNil(relaunched.audioRecoveryError)
+        XCTAssertFalse(relaunched.notices.contains { $0.id == "recovery-issue" })
         XCTAssertEqual(relaunched.notices.first?.action, .reviewRecording(try XCTUnwrap(relaunched.recoveredRecordings.first?.id)))
     }
 
     // MARK: Automatic recovery
 
-    private func launch(_ url: URL, failFirstSave: Bool = false) async -> LibraryStore {
-        let store = LibraryStore(testStoreURL: url, failFirstSave: failFirstSave)
+    private func launch(_ url: URL, failFirstSave: Bool = false, transcriptFixture: Bool = false) async -> LibraryStore {
+        let store = LibraryStore(testStoreURL: url, failFirstSave: failFirstSave, transcriptFixture: transcriptFixture)
         Self.libraries.append(store)
         await store.load()
         return store
@@ -389,19 +398,24 @@ final class RecordingSegmentTests: XCTestCase {
         let vault = try XCTUnwrap(first.audioVault)
         let draft = try await vault.begin()
         try tone(try await vault.nextPartURL(draft), seconds: 1.0)
-        // Jot is closed here, mid-recording. Next launch:
-        let second = await launch(url)
+        // Jot is closed here, mid-recording. Next launch (with a generated transcript):
+        let second = await launch(url, transcriptFixture: true)
         XCTAssertEqual(second.notes.count, 1)
         let note = try XCTUnwrap(second.notes.first)
         XCTAssertEqual(note.id, draft.noteID)
-        XCTAssertEqual(note.content, LibraryStore.cutShortLine(try XCTUnwrap(note.audio)))
         XCTAssertEqual(note.content, "Recording stopped at 0:01 because Jot was closed.")
         XCTAssertTrue(second.recoveredRecordings.isEmpty)
         let card = try XCTUnwrap(second.notices.first)
         XCTAssertEqual(card.title, "Recording recovered")
         XCTAssertEqual(card.actionTitle, "Open note")
         XCTAssertEqual(card.action, .openNote(draft.noteID))
-        XCTAssertLessThanOrEqual(try XCTUnwrap(second.lastAutomaticTranscriptionRequest), 2, "transcription is scheduled within seconds, not after the usual minute")
+        // The recovered recording itself is transcribed, without the usual one-minute wait.
+        var transcribed = false
+        for _ in 0..<80 where !transcribed {
+            transcribed = (try? await second.transcripts(noteID: draft.noteID))?.contains { $0.hasSavedText } ?? false
+            if !transcribed { await wait(0.1) }
+        }
+        XCTAssertTrue(transcribed, "the recovered note was transcribed")
         // Recovery running again, and another launch, create nothing new.
         await second.recoverRecordings()
         XCTAssertEqual(second.notes.count, 1)
@@ -410,6 +424,56 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertTrue(third.notices.isEmpty)
         let root = await vault.root
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(try XCTUnwrap(note.audio).relativePath).path))
+    }
+
+    func testASaveThatFailedIsRecoveredWithANeutralLine() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1)
+        _ = try await vault.finish(draft) // Save got as far as encoding, then failed
+        let second = await launch(url)
+        XCTAssertEqual(second.notes.first?.content, "This recording was recovered after it was not saved.")
+    }
+
+    /// Jot ended after the audio file was published but before the note was committed.
+    func testKillBetweenPublishAndCommitSavesOnceAndKeepsTheAudio() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1)
+        let published = try await vault.publish(draft, title: "")
+        let asset = try XCTUnwrap(published.asset)
+        let second = await launch(url)
+        XCTAssertEqual(second.notes.count, 1)
+        XCTAssertEqual(second.notes.first?.audio, asset, "the published file is the note's audio, unchanged")
+        XCTAssertTrue(second.notices.contains { $0.id == "recovered-\(draft.noteID.uuidString)" })
+        let third = await launch(url)
+        XCTAssertEqual(third.notes.count, 1)
+        _ = try await vault.verifiedURL(asset)
+    }
+
+    /// Jot ended after the note was committed but before its recovery files were cleaned up.
+    func testKillBetweenCommitAndCleanupCreatesNoDuplicate() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        first.skipAcknowledgeForTesting = true
+        let vault = try XCTUnwrap(first.audioVault)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1)
+        try await first.saveRecording(try await vault.finish(draft), title: "Kept title")
+        let asset = try XCTUnwrap(first.notes.first?.audio)
+        let second = await launch(url)
+        XCTAssertEqual(second.notes.count, 1)
+        XCTAssertEqual(second.notes.first?.title, "Kept title")
+        XCTAssertEqual(second.notes.first?.content, "", "a saved note is never given a recovery line")
+        XCTAssertTrue(second.recoveredRecordings.isEmpty)
+        XCTAssertFalse(second.notices.contains { $0.id.hasPrefix("recovered-") })
+        _ = try await vault.verifiedURL(asset)
+        let root = await vault.root
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Staging/\(draft.id.uuidString).json").path), "recovery files tidied")
     }
 
     func testAConflictWithAnExistingNoteStillGoesToReview() async throws {

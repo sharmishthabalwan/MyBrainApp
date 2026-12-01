@@ -184,6 +184,8 @@ struct LibraryView: View {
                     if let notice = store.notices.first, !recorder.isActive {
                         NoticeCard(notice: notice, perform: { handle($0, from: notice) },
                                    dismiss: { store.dismissNotice(notice.id) })
+                            .id(notice.id) // each card is its own view, so its appearance is recorded
+                            .onAppear { store.noticeDidAppear(notice.id) }
                             .padding(.horizontal, 16)
                             .frame(maxWidth: 500)
                             .transition(.opacity)
