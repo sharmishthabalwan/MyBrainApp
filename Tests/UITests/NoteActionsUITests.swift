@@ -236,6 +236,8 @@ final class NoteActionsUITests: XCTestCase {
         openRecentlyDeletedFromLibrary(app)
         let rowRestore = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'restoreRowButton-'")).firstMatch
         XCTAssertTrue(rowRestore.waitForExistence(timeout: 15))
+        // At this size the explanation fills the first screen; the row is reached by scrolling.
+        for _ in 0..<5 where !rowRestore.isHittable { app.swipeUp() }
         XCTAssertTrue(rowRestore.isHittable)
         capture("NoteActions-07-Largest-text-recently-deleted", app: app)
         try app.performAccessibilityAudit(for: [.dynamicType, .textClipped, .hitRegion]) { issue in
