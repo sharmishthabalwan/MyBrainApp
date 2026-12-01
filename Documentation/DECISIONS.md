@@ -2,6 +2,22 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 1 December 2026 · deleting a note is recoverable
+
+Decided by the owner, relayed by the Architect session:
+
+- **Deleting a note is recoverable.** After a confirmation, the note moves to Recently deleted and everything in it is kept: text, title, recordings and their audio files, transcripts, Areas, pin and media. Nothing is removed from disk.
+- **Nothing is purged automatically.** There is no timed emptying and no "delete forever" for now; either would change audio-retention behaviour and needs a separate owner decision.
+- **Restore puts the note back exactly as it was.**
+- Deletion uses the `deletedAt` marker from data model version 7 (pull request 10); there is no separate model change for it.
+- This replaces the 30 November answer that allowed a confirmed "Delete permanently", which was never merged.
+- Star is not part of this change. A stored star needs a new model version, which the owner has not yet approved.
+
+## 1 December 2026 · first App Store submission
+
+- **The first App Store submission is iPhone, Apple Watch and Siri recording.** The CarPlay screen follows as an update once Apple grants the CarPlay entitlement.
+- **The CarPlay entitlement request is sent as soon as the paid developer account exists.**
+
 ## 1 December 2026 · recovered recordings
 
 Decided by the owner after a real-iPhone force-quit mid-recording (audio and transcript survived):

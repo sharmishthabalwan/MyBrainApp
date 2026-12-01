@@ -22,8 +22,9 @@ struct Note: Identifiable, Equatable, Sendable {
     var isPinned: Bool
     /// Set only when the title or body text changes. Library order uses this, not `updatedAt`.
     let textEditedAt: Date
-    /// Marker for a later deletion feature and Obsidian sync. Nothing sets it yet; reads exclude such notes.
+    /// Set while the note is in Recently deleted; nil for a live note. Screen reads exclude such notes.
     let deletedAt: Date?
+    var isDeleted: Bool { deletedAt != nil }
     /// Photos and videos in their saved order.
     var media: [MediaAsset]
 

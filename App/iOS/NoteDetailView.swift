@@ -8,6 +8,10 @@ struct NoteDetailView: View {
     @State private var savingPin = false
     @State private var pinError: String?
     @State private var leaving = false
+    @State private var showingMove = false
+    @State private var confirmingDelete = false
+    @State private var actionBusy = false
+    @State private var actionError: String?
     @FocusState private var titleFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -27,6 +31,21 @@ struct NoteDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    NoteActionsBar(onDelete: { requestDelete(note) },
+                                   onMove: { showingMove = true },
+                                   disabled: draft.saving || leaving || actionBusy)
+                }
+                .sheet(isPresented: $showingMove) {
+                    MoveToAreaSheet(store: store, noteID: noteID)
+                }
+                .alert("Delete this note?", isPresented: $confirmingDelete) {
+                    Button("Delete", role: .destructive, action: deleteAndGoBack)
+                        .accessibilityIdentifier("confirmDeleteNoteButton")
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("It moves to Recently deleted, where you can restore it. Its text, recordings, transcripts, Areas and media are all kept.")
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -89,6 +108,7 @@ struct NoteDetailView: View {
                     .accessibilityIdentifier("retryInlineSaveButton")
             }
             if let pinError { Text(pinError).font(.footnote).accessibilityIdentifier("pinNoteError") }
+            if let actionError { Text(actionError).font(.footnote).accessibilityIdentifier("noteActionError") }
             if let asset = note.audio, let vault = store.audioVault {
                 Label("Original audio · " + asset.durationLabel, systemImage: "waveform")
                 AudioPlaybackView(duration: asset.duration) { try await vault.verifiedURL(asset) }
@@ -127,6 +147,40 @@ struct NoteDetailView: View {
             if await draft.save(using: store.persistInlineNote) {
                 store.releaseDraft(draft)
                 dismiss()
+            }
+        }
+    }
+
+    /// A note cannot be deleted while a recording for it is still being captured or saved.
+    private func requestDelete(_ note: Note) {
+        actionError = nil
+        let recordingIDs = Set(note.recordings.map(\.id)).union([note.id])
+        let recordingBusy = !store.activeRecordingIDs.isDisjoint(with: recordingIDs)
+            || store.recorder.phase == .saving
+        guard !recordingBusy else {
+            actionError = "A recording is still being saved. Delete the note once it has finished."
+            return
+        }
+        confirmingDelete = true
+    }
+
+    /// Saves any edit first and deletes only once that save has finished, so the note in Recently
+    /// deleted holds the latest text and is never deleted part-way through a save.
+    private func deleteAndGoBack() {
+        guard !leaving else { return }
+        leaving = true
+        actionError = nil
+        titleFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Task {
+            defer { leaving = false }
+            guard await draft.save(using: store.persistInlineNote) else { return }
+            do {
+                try await store.delete(noteID: noteID)
+                store.releaseDraft(draft)
+                dismiss()
+            } catch {
+                actionError = "Could not delete the note. It is still here. Try again."
             }
         }
     }

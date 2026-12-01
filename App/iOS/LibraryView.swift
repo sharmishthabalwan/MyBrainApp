@@ -119,6 +119,16 @@ struct LibraryView: View {
                     }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        RecentlyDeletedView(store: store)
+                    } label: {
+                        Image(systemName: "trash").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Recently deleted")
+                    .accessibilityIdentifier("openRecentlyDeleted")
+                    .disabled(!store.isReady)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showingBackups = true } label: {
                         Image(systemName: "externaldrive").frame(width: 44, height: 44)
                     }

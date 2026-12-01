@@ -532,6 +532,50 @@ final class LibraryStore: ObservableObject {
         return note
     }
 
+    // MARK: Delete and Recently deleted
+
+    /// Notes in Recently deleted, newest deletion first. Loaded on demand.
+    @Published private(set) var deletedNotes: [Note] = []
+    @Published private(set) var deletedNotesLoaded = false
+
+    /// Moves a note to Recently deleted. Everything in it is kept; it can be restored.
+    func delete(noteID: UUID) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let deleted = try await repository.delete(noteID: noteID)
+        notes.removeAll { $0.id == noteID }
+        searchResults.removeAll { $0.id == noteID }
+        deletedNotes.removeAll { $0.id == noteID }
+        deletedNotes.insert(deleted, at: 0)
+        deletedNotesLoaded = true
+        notesRevision += 1
+        // Area membership counts leave the deleted note out.
+        await loadAreas()
+    }
+
+    func loadDeletedNotes() async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        deletedNotes = try await repository.recentlyDeletedNotes()
+        deletedNotesLoaded = true
+    }
+
+    /// Puts a note back exactly as it was.
+    func restore(noteID: UUID) async throws {
+        guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
+        let restored = try await repository.restore(noteID: noteID)
+        deletedNotes.removeAll { $0.id == noteID }
+        if let index = notes.firstIndex(where: { $0.id == restored.id }) { notes[index] = restored }
+        else {
+            notes.append(restored)
+            notes.sort {
+                if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
+                return $0.createdAt > $1.createdAt
+            }
+        }
+        notesRevision += 1
+        // Area membership counts include the restored note again.
+        await loadAreas()
+    }
+
     func setPinned(id: UUID, isPinned: Bool) async throws {
         guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
         let saved = try await repository.setPinned(id: id, isPinned: isPinned)

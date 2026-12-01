@@ -1,6 +1,6 @@
 # Jot · current status
 
-Updated 30 November 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
+Updated 1 December 2026. This is the one page to read for where things stand. Update it at the end of every milestone.
 
 ## Where things are
 
@@ -22,7 +22,8 @@ Unless a row says otherwise, evidence is Simulator and fixture testing from earl
 | Apple transcription | Manual, on-device, English (India) |
 | Speech model download | When Apple's model is missing, a "Download speech model" button fetches it on the owner's tap. One Simulator unit test with a fixture engine; the real download worked on the iPhone |
 | Export recording | Shares a copy of the original audio through the share sheet. No automated test; worked on the iPhone |
-| Areas and pins | Data model version 6 |
+| Areas and pins | Manual Areas, a note can be in several. Data model version 6 on `main` |
+| Note action bar: Delete, Move | Pull request 12, pending review. Delete is recoverable: the note moves to Recently deleted (library toolbar and Areas tab) with everything kept, and Restore puts it back exactly. Nothing is purged. Uses the version 7 `deletedAt` marker; no model change of its own. Star is not in this pull request. Simulator only |
 | Backup and restore | Export to a chosen folder; restore opens a separate read-only copy |
 
 ## First iPhone run (29 November, iPhone 18 Pro)
@@ -59,7 +60,7 @@ Owner feedback from this run: recording should start in place rather than on a s
 - **Not built here:** the Live Activity (another session), Shortcuts and Control Centre entry, several recordings per note (parked by the owner).
 - **Review round, 30 November:** the interruption message closes by itself 10 seconds after the call ends and has a close cross; the capture bar, recording panel and message use the glass style (iOS 26 and later; a thin material on older iOS) with the background running underneath. Older voice notes are now transcribed automatically too. Evidence: 88 unit tests and the 10 recording and transcription UI tests pass in the Simulator; on-phone checks 4 (message), 7 (older notes) and the new look are pending.
 - **Architect review fixes (30 November):** stretches recorded as CAF so audio survives iOS ending Jot; unreadable parts kept under `Kept/<note id>/` and reported once; Save and Delete wait for Resume; starting a recording cancels automatic transcription; recovery never touches a draft started in this run. 94 unit tests pass in the Simulator (one uses Simulator microphone input); 10 of 12 recording and transcription UI tests passed under heavy machine load, the other two need a re-run. Real-device checks still pending.
-- **Note screen actions (Delete, Move, Star):** separate milestone on branch `claude/note-actions-bar-d28d89`; Recently deleted and Star add data-model version 7 (owner approved 30 November).
+- **Note screen actions (Delete, Move):** pull request 12. Delete reworked on 1 December to the owner's recoverable rule: no permanent delete, no automatic emptying. A note cannot be deleted while a recording for it is still being saved; an unsaved edit is saved first. Star is left out: a stored star needs a version 8 model, which awaits the owner's approval; if approved it becomes its own small pull request.
 
 ## In flight
 
@@ -68,7 +69,7 @@ Owner feedback from this run: recording should start in place rather than on a s
 | `claude/auto-recover-recordings` | Recovered recordings save themselves; notice cards for recovery messages | Pull request open; Simulator-tested |
 | `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | Merged into `main` |
 | `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Merged (pull request 10). No screens changed. One-way: export a backup on the phone before installing |
-| `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted, Move, Star (data-model version 7) | Separate session |
+| `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted (recoverable) and Move. | Pull request 12 open for review |
 | `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
 
 ## Apple Watch app (first build, branch `milestone/watch-recorder`)

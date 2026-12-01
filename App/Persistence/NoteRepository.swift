@@ -107,6 +107,57 @@ final class NoteRepository {
         return NSCompoundPredicate(andPredicateWithSubpredicates: [live, predicate])
     }
 
+    /// Notes in Recently deleted (those with a deletion marker), most recently deleted first.
+    /// Screens use this only for the Recently deleted list.
+    func recentlyDeletedNotes() async throws -> [Note] {
+        let context = context
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+            request.predicate = NSPredicate(format: "deletedAt != nil")
+            let values = try context.fetch(request).map(Self.snapshot)
+            return values.sorted {
+                if $0.deletedAt == $1.deletedAt { return $0.id.uuidString < $1.id.uuidString }
+                return ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast)
+            }
+        }
+    }
+
+    /// Moves a note to Recently deleted by setting its deletion marker. Nothing else changes:
+    /// text, title, recordings and their files, transcripts, Areas, pin and media are all kept.
+    func delete(noteID: UUID) async throws -> Note {
+        try await setDeletionMarker(noteID: noteID, deleted: true)
+    }
+
+    /// Brings a note back from Recently deleted exactly as it was, by clearing its deletion marker.
+    func restore(noteID: UUID) async throws -> Note {
+        try await setDeletionMarker(noteID: noteID, deleted: false)
+    }
+
+    private func setDeletionMarker(noteID: UUID, deleted: Bool) async throws -> Note {
+        let context = context
+        let beforeCommit = beforeCommit
+        return try await context.perform {
+            do {
+                let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
+                request.predicate = NSPredicate(format: "id == %@", noteID as NSUUID)
+                request.fetchLimit = 2
+                let matches = try context.fetch(request)
+                guard matches.count <= 1 else { throw NoteStoreError.invalidData }
+                guard let object = matches.first else { throw NoteStoreError.missingNote }
+                let current = try Self.snapshot(object)
+                guard Self.isHidden(object) != deleted else { return current }
+                object.setValue(deleted ? Date() : nil, forKey: "deletedAt")
+                let updated = try Self.snapshot(object)
+                try beforeCommit?()
+                try context.save()
+                return updated
+            } catch {
+                context.rollback()
+                throw error as? NoteStoreError ?? .saveFailed
+            }
+        }
+    }
+
     /// Model version 7 adds `textEditedAt`. Automatic migration leaves it empty, so the first open
     /// copies each note's own `updatedAt` into it (or `createdAt` if `updatedAt` is missing).
     /// Runs only where the field is empty; changes nothing else. A row with neither date is left
