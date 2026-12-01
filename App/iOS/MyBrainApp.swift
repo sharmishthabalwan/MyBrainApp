@@ -23,6 +23,7 @@ struct MyBrainApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await store.importShares() }
+                    store.scheduleAutomaticTranscription(after: 2)
                 } else {
                     Task { await store.cancelTranscription() }
                 }

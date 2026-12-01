@@ -19,6 +19,17 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var recoveredRecordings: [AudioDraft] = []
     @Published private(set) var audioRecoveryError: String?
     private var isRecoveringAudio = false
+    /// Drafts the inline recorder is still capturing; recovery must leave them alone.
+    var activeRecordingIDs: Set<UUID> = []
+    /// The one phone recorder. Lives as long as the library so anything outside the recording
+    /// panel (e.g. a future Live Activity or intent) can read `phase`/`elapsed` and call `save()`.
+    private(set) lazy var recorder = RecordingController(store: self)
+    /// The recording currently being transcribed automatically, if any.
+    @Published private(set) var autoTranscribingAssetID: UUID?
+    private var autoTranscriptionWake: Task<Void, Never>?
+    private var autoTranscriptionPassRunning = false
+    private var autoTranscriptionRerun = false
+    private var autoTranscriptionDelay: TimeInterval = 60
     var audioVault: AudioVault? { repository?.audioVault }
     @Published private(set) var areaCatalog = AreaCatalog()
     @Published private(set) var areasReady = false
@@ -36,6 +47,16 @@ final class LibraryStore: ObservableObject {
     private let beforeCommit: (@Sendable () throws -> Void)?
     private var failFirstLoad = false
     private var failFirstSearch = false
+
+    #if DEBUG
+    /// Unit tests: an isolated library in a temporary folder, with no share import.
+    init(testStoreURL: URL, failFirstSave: Bool = false) {
+        storeURL = testStoreURL
+        let failure = FailOnce()
+        beforeCommit = failFirstSave ? { @Sendable in try failure.check() } : nil
+        shareImportEnabled = false
+    }
+    #endif
 
     init() {
         #if DEBUG
@@ -62,6 +83,10 @@ final class LibraryStore: ObservableObject {
                 beforeCommit = nil
             }
             transcriptionUsesFixture = storeURL != nil && arguments.contains("--transcript-test-fixture")
+            if let flag = arguments.firstIndex(of: "--auto-transcribe-delay"), arguments.indices.contains(flag + 1),
+               let seconds = TimeInterval(arguments[flag + 1]) {
+                autoTranscriptionDelay = seconds
+            }
             failFirstLoad = arguments.contains("--fail-first-load")
             failFirstSearch = arguments.contains("--fail-first-search")
         } else {
@@ -102,6 +127,7 @@ final class LibraryStore: ObservableObject {
             await loadAreas()
             await importShares()
             await recoverRecordings()
+            scheduleAutomaticTranscription(after: 1)
         } catch {
             loadError = (error as? NoteStoreError ?? .storeUnavailable).localizedDescription
             isReady = false
@@ -182,6 +208,72 @@ final class LibraryStore: ObservableObject {
         return transcript
     }
 
+    // MARK: Automatic transcription
+
+    /// Asks for an automatic transcription pass after `seconds`. A pass already transcribing is never
+    /// cancelled by a new request; it simply looks again when it finishes.
+    func scheduleAutomaticTranscription(after seconds: TimeInterval) {
+        if autoTranscriptionPassRunning { autoTranscriptionRerun = true; return }
+        autoTranscriptionWake?.cancel()
+        autoTranscriptionWake = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.5, seconds)))
+            guard !Task.isCancelled else { return }
+            await self?.runAutomaticTranscription()
+        }
+    }
+
+    /// Transcribes, on this iPhone, every voice note that is at least a minute old and has no transcript,
+    /// including recordings saved before automatic transcription existed. One note at a time.
+    /// Runs only while Jot is open and not recording, never downloads a speech model, and never changes
+    /// the note's own text: the transcript is stored alongside the note, as with manual transcription.
+    /// A failed or cancelled attempt (for example on leaving the app) is tried again next time Jot is
+    /// opened; a recording with no speech is not retried.
+    func runAutomaticTranscription() async {
+        guard isReady, !autoTranscriptionPassRunning, let repository, let transcriptionService else { return }
+        guard UIApplication.shared.applicationState == .active, activeRecordingIDs.isEmpty else { return }
+        guard case .ready = await transcriptionService.availability() else { return }
+        autoTranscriptionPassRunning = true
+        autoTranscriptionRerun = false
+        var nextDue: Date?
+        // Every voice note without a transcript, older ones included, newest recording first.
+        for note in notes.sorted(by: { $0.createdAt > $1.createdAt }) {
+            guard let asset = note.audio else { continue }
+            let due = note.createdAt.addingTimeInterval(autoTranscriptionDelay)
+            if due > .now { nextDue = min(nextDue ?? due, due); continue }
+            guard let existing = try? await repository.transcriptPersistence.transcripts(noteID: note.id) else { continue }
+            let finished = existing.contains { $0.hasSavedText || $0.status == .running || $0.status == .pending
+                || $0.failure == .noSpeech || $0.failure == .tooLong || $0.failure == .sourceChanged }
+            if finished { continue }
+            // Yield to the person: stop if they start recording or leave the app.
+            guard UIApplication.shared.applicationState == .active, activeRecordingIDs.isEmpty else { break }
+            autoTranscribingAssetID = asset.id
+            do {
+                _ = try await transcriptionService.run(asset: asset)
+                notesRevision += 1
+            } catch {
+                notesRevision += 1 // Let an open note show the attempt; it is retried next time.
+                if (error as? TranscriptionFailure) == .busy || (error as? TranscriptionFailure) == .cancelled {
+                    autoTranscribingAssetID = nil
+                    break
+                }
+            }
+            autoTranscribingAssetID = nil
+        }
+        autoTranscriptionPassRunning = false
+        if autoTranscriptionRerun {
+            scheduleAutomaticTranscription(after: 1)
+        } else if let nextDue {
+            scheduleAutomaticTranscription(after: nextDue.timeIntervalSinceNow + 0.5)
+        }
+    }
+
+    /// Called when recording starts: an automatic pass in progress is cancelled (and retried on a
+    /// later pass); a transcription the person started is left alone.
+    func yieldAutomaticTranscription() async {
+        guard autoTranscribingAssetID != nil else { return }
+        await transcriptionService?.cancel()
+    }
+
     func cancelTranscription() async {
         await transcriptionService?.cancel()
     }
@@ -252,9 +344,10 @@ final class LibraryStore: ObservableObject {
         isRecoveringAudio = true
         defer { isRecoveringAudio = false }
         do {
-            let recovery = try await repository.audioVault.recover()
+            let recovery = try await repository.audioVault.recover(excluding: activeRecordingIDs)
             var pending: [AudioDraft] = []
-            audioRecoveryError = recovery.issue
+            // Every message is kept; none replaces another.
+            var messages: [String] = recovery.issue.map { [$0] } ?? []
             for draft in recovery.drafts {
                 do {
                     if try await repository.recordingIsCommitted(draft) {
@@ -262,13 +355,17 @@ final class LibraryStore: ObservableObject {
                     } else { pending.append(draft) }
                 } catch {
                     pending.append(draft)
-                    audioRecoveryError = "A recording needs recovery review. Its files have been retained."
+                    let text = "A recording needs recovery review. Its files have been retained."
+                    if !messages.contains(text) { messages.append(text) }
                 }
             }
             let knownIDs = try await repository.referencedAudioIDs().union(recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
-                audioRecoveryError = "Additional audio files need recovery review. They have been retained, and your library has not been reset."
+                messages.append("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
             }
+            audioRecoveryError = messages.isEmpty ? nil : messages.joined(separator: " ")
+            // Only now that the message is on screen are the kept parts recorded as reported.
+            try? await repository.audioVault.markKeptPartsReported(recovery.keptParts)
             recoveredRecordings = pending
         } catch {
             audioRecoveryError = "Recording recovery could not be opened. Your existing notes are still available; audio files have not been removed."
@@ -288,6 +385,7 @@ final class LibraryStore: ObservableObject {
         }
         notesRevision += 1
         recoveredRecordings.removeAll { $0.id == draft.id }
+        scheduleAutomaticTranscription(after: autoTranscriptionDelay)
         do { try await repository.audioVault.acknowledge(published) }
         catch { audioRecoveryError = "Your recording is saved. A recovery copy is still waiting for cleanup; your saved audio has been kept." }
     }

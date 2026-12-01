@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var showingEditor = false
     @State private var query = ""
     @State private var recordingRoute: RecordingRoute?
+    @ObservedObject private var recorder: RecordingController
 
     @State private var showingSearch = false
     @State private var showingFilters = false
@@ -16,6 +17,7 @@ struct LibraryView: View {
 
     init(store: LibraryStore) {
         self.store = store
+        _recorder = ObservedObject(wrappedValue: store.recorder)
         _oldestFirst = AppStorage(wrappedValue: false, "homeOldestEditedFirst.v1." + store.preferenceScope)
     }
     @State private var selectedAreas: Set<String> = []
@@ -100,7 +102,6 @@ struct LibraryView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if store.isReady { filterControls }
             }
-            .background { Image("BrowsingBackground").resizable().scaledToFill().ignoresSafeArea() }
             .modifier(LibrarySearchField(query: $query, showingSearch: $showingSearch))
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
@@ -143,7 +144,7 @@ struct LibraryView: View {
                 NoteEditorView(onSave: store.save)
             }
             .sheet(item: $recordingRoute) { route in
-                if let vault = store.audioVault { RecordingView(store: store, vault: vault, recovery: route.draft) }
+                RecordingView(store: store, recovery: route.draft)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -181,7 +182,39 @@ struct LibraryView: View {
                 }
                 }.background(.regularMaterial)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { captureBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    if let notice = recorder.notice {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(notice).font(.footnote).multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("recordingNotice")
+                            Button { recorder.notice = nil } label: {
+                                Image(systemName: "xmark").font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -10).padding(.trailing, -8)
+                            .accessibilityLabel("Dismiss message")
+                            .accessibilityIdentifier("dismissRecordingNotice")
+                        }
+                        .padding(12)
+                        .jotGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: 500)
+                        .transition(.opacity)
+                    }
+                    if !recorder.isActive { captureBar }
+                }
+            }
+            // After the bottom bars, so the background runs under them and the glass shows it.
+            .background {
+                GeometryReader { geometry in
+                    Image("BrowsingBackground").resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                }.ignoresSafeArea().accessibilityHidden(true)
+            }
             .task(id: SearchRequest(query: query, revision: store.notesRevision)) {
                 if hasQuery {
                     // Coalesce typing without blocking input or saving; cancelled queries never publish.
@@ -191,6 +224,15 @@ struct LibraryView: View {
                 await store.search(query)
             }
         }
+        // Above the navigation stack, so the panel stays in view if a note is opened mid-recording.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if recorder.isActive {
+                RecordingPanel(controller: recorder)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: recorder.isActive)
+        .animation(.easeInOut(duration: 0.25), value: recorder.notice)
     }
 
     private var captureBar: some View {
@@ -206,7 +248,7 @@ struct LibraryView: View {
             .accessibilityHint("Opens a blank note ready for typing or pasting")
             .accessibilityIdentifier(hasQuery ? "searchNewNoteButton" : "newNoteButton")
 
-            Button { recordingRoute = RecordingRoute(draft: nil) } label: {
+            Button { Task { await recorder.start() } } label: {
                 Image("home-mic")
                     .foregroundStyle(Color(white: 0.11))
                     .frame(width: 56, height: 56)
@@ -214,12 +256,13 @@ struct LibraryView: View {
                     .shadow(color: .purple.opacity(0.18), radius: 8, y: 3)
             }
             .accessibilityLabel("Record voice note")
+            .accessibilityHint("Starts recording right away")
             .accessibilityIdentifier(hasQuery ? "searchRecordNoteButton" : "recordNoteButton")
         }
         .buttonStyle(.plain)
         .disabled(!store.isReady)
         .padding(4)
-        .background(.regularMaterial, in: Capsule())
+        .jotGlass(in: Capsule())
         .frame(maxWidth: 500)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -480,7 +523,7 @@ struct HomeNoteGrid: View {
 
 private struct RecordingRoute: Identifiable {
     let id = UUID()
-    let draft: AudioDraft?
+    let draft: AudioDraft
 }
 
 private struct SearchRequest: Hashable {

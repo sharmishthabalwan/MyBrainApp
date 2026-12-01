@@ -6,9 +6,13 @@ import Foundation
 actor AudioSessionControl {
     static let shared = AudioSessionControl()
     private var owner: UUID?
+    /// Set while a voice recording (recording or paused) holds the session. Other playback
+    /// must not switch the session category underneath it.
+    private var recordingOwner: UUID?
 
     func activateRecording(owner: UUID) throws -> Double {
         self.owner = owner
+        recordingOwner = owner
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
@@ -21,6 +25,7 @@ actor AudioSessionControl {
     }
 
     func activatePlayback(owner: UUID) throws {
+        guard recordingOwner == nil else { throw AudioCaptureError.recordingInProgress }
         self.owner = owner
         do {
             let session = AVAudioSession.sharedInstance()
@@ -30,6 +35,7 @@ actor AudioSessionControl {
     }
 
     func end(owner: UUID) {
+        if recordingOwner == owner { recordingOwner = nil }
         guard self.owner == owner else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         self.owner = nil

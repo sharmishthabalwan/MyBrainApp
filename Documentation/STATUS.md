@@ -45,13 +45,30 @@ Real-device evidence: the owner performed each check by hand on the phone and re
 
 Owner feedback from this run: recording should start in place rather than on a separate screen, with Pause, paused playback, Resume, confirmed Delete and the record control turning into Save. While recording continues in the background, a lock screen and Dynamic Island widget should show a recording indicator, a running counter and a Stop that saves. A first mockup of that widget has been shown to the owner; it is not built.
 
+## Inline phone recording (pull request 7, merged)
+
+29 November 2026. Tapping the mic on All starts recording right there: the bottom bar grows into a panel showing the duration and waveform, with Delete · Pause/Resume · Save. Pause is instant; while paused the person can play back what they have so far, then Resume. Delete asks first and leaves the recording paused if kept. Save, which sits where the mic was, creates a new voice note that can be given a title and text like any other note. The panel stays visible if a note is opened mid-recording.
+
+- **Background and lock screen:** recording no longer stops on leaving the app. The app declares the audio background mode. Calls and other interruptions, a disconnected microphone, an audio-system restart and the ten-minute limit still stop the recording and save what was captured.
+- **How pause works:** each stretch between pauses is recorded to its own uncompressed CAF file. CAF leaves its length open until the file is closed, so a stretch stays readable even if iOS ends Jot mid-recording (checked by copying a file while it was still being written). Save encodes all stretches once into the AAC original. Stretches use about 5.8 MB a minute until Save; the saved note is about 0.5 MB a minute.
+- **Recovery:** if Jot is ended while paused or while recording, the stretches are recovered on the next launch under "Unfinished recordings", up to the last audio written. A stretch that still cannot be read is kept under `Kept/<note id>/` in Jot's private files, never deleted. The person is told once, at Save or on the next launch. Including kept parts in backup/export is a follow-up.
+- **Automatic transcription:** one minute after a voice note is saved, Jot transcribes it on the iPhone with Apple's model and stores the transcript with the note. It is shown on the note screen and found by search. It runs only while Jot is open and not recording. It never downloads the speech model (that stays a tap) and never changes the note's own text. iOS does not let a suspended app wake itself a minute later, so a note saved just before leaving Jot is transcribed the next time Jot is opened. Failed or cancelled attempts retry then too; a recording with no speech is not retried. It also works through older voice notes without a transcript, one at a time, newest first (owner decision, 30 November).
+- **For the Live Activity:** the recorder belongs to the library (`LibraryStore.recorder`), so code outside the panel can read `phase` and `elapsed` and call `save()`.
+- **No data-model change.** Still one recording per note.
+- **Evidence:** 87 unit tests and 10 recording and transcription UI tests pass in the Simulator with generated audio and a generated transcript. In a full suite run, four older UI tests (Areas filing, backup export, Insights swipe, largest-text library audit) also fail on the untouched base commit, so they predate this work. The five Share Sheet tests need the share test host app installed. A signed build is installed on the owner's iPhone 18 Pro. Microphone, background, lock-screen, call and real transcription behaviour have **not** yet been checked on the phone.
+- **Not built here:** the Live Activity (another session), Shortcuts and Control Centre entry, several recordings per note (parked by the owner).
+- **Review round, 30 November:** the interruption message closes by itself 10 seconds after the call ends and has a close cross; the capture bar, recording panel and message use the glass style (iOS 26 and later; a thin material on older iOS) with the background running underneath. Older voice notes are now transcribed automatically too. Evidence: 88 unit tests and the 10 recording and transcription UI tests pass in the Simulator; on-phone checks 4 (message), 7 (older notes) and the new look are pending.
+- **Architect review fixes (30 November):** stretches recorded as CAF so audio survives iOS ending Jot; unreadable parts kept under `Kept/<note id>/` and reported once; Save and Delete wait for Resume; starting a recording cancels automatic transcription; recovery never touches a draft started in this run. 94 unit tests pass in the Simulator (one uses Simulator microphone input); 10 of 12 recording and transcription UI tests passed under heavy machine load, the other two need a re-run. Real-device checks still pending.
+- **Note screen actions (Delete, Move, Star):** separate milestone on branch `claude/note-actions-bar-d28d89`; Recently deleted and Star add data-model version 7 (owner approved 30 November).
+
 ## In flight
 
 | Branch | Work | State |
 | --- | --- | --- |
-| `claude/recording-ux-42b615` | Phone recording UX rework, including recording in the background | Separate session, built on the first-iPhone-run work (pull request 6, now on `main`) |
-| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request open for review. No screens changed. One-way: export a backup on the phone before installing |
-| `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged into `main` (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
+| `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | Merged into `main` |
+| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request 10 open for review. No screens changed. One-way: export a backup on the phone before installing |
+| `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted, Move, Star (data-model version 7) | Separate session |
+| `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
 
 ## Apple Watch app (first build, branch `milestone/watch-recorder`)
 
@@ -67,7 +84,7 @@ Owner feedback from this run: recording should start in place rather than on a s
 | Work | Where | State |
 | --- | --- | --- |
 | Obsidian codec, planner, recovery journal | `App/Interoperability`, on `main` | Passes its own isolated checks. Not in the app target. No live folder access exists |
-| New phone recording controls, shortcut and Control Centre entry | branch `codex/voice-shortcuts-plan` | Separate preview app, Simulator-tested with fixtures |
+| Shortcut and Control Centre entry | branch `codex/voice-shortcuts-plan` | Separate preview app, Simulator-tested with fixtures. Its recording controls are now integrated (see above) |
 | Photo notes | branch `codex/media-capture-plan` | Separate preview. Video capture and player not built |
 | CarPlay scene and widget preview | branch `codex/car-capture-feasibility` | Builds and renders in a preview. No real CarPlay, microphone or voice engine |
 | Obsidian folder check (test screen) | branch `milestone/obsidian-folder-check`, pull request open | Backups → Test → Obsidian folder check. Picks a folder once and saves a bookmark. Opening the screen restores access and lists Markdown files by metadata only. Jot writes, reads back and removes only `Jot-access-check.md`, and only when the owner taps a button. Copyable pass/fail summary. Jot does not touch the folder at app launch. Unit and Simulator UI tests with a local synthetic folder. **iCloud/Obsidian behaviour on the iPhone is untested** until the owner runs the five-minute script in the pull request |
@@ -91,7 +108,7 @@ Not tested on a real iPhone.
 
 ## Not started
 
-Watch-to-iPhone transfer, Android app, photo and video capture screens, several-recordings screens (storage is in version 7), automatic transcription, AI reflection.
+Watch-to-iPhone transfer, Android app, photo and video capture screens, several-recordings screens (parked; their storage is in version 7), AI reflection.
 
 ## Open gates
 
@@ -107,7 +124,7 @@ Watch-to-iPhone transfer, Android app, photo and video capture screens, several-
 1. Run the app on the owner's iPhone and fix what breaks. Partly done: see "First iPhone run"; four checks remain.
 2. Integrate the new recording controls and the Control Centre entry. Recording controls are in flight; then the lock screen and Dynamic Island recording widget.
 3. Thin on-device Obsidian folder test, then a text-only two-way pilot, then media.
-4. Photo notes, then several recordings per note and automatic transcription. Their storage is the version 7 migration (pull request open); the screens build on it without further model changes.
+4. Photo notes. Several recordings per note is parked as a feature; its storage is already in the version 7 migration (pull request 10), so a later screen needs no further model change.
 5. Apple Watch app. First build (record and keep on the Watch) is on `milestone/watch-recorder`; next is transfer to the iPhone, then Pin and Area after saving.
 6. CarPlay, once Apple grants the permission.
 7. App Store release.
