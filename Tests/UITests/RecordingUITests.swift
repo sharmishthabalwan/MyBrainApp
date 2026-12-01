@@ -180,11 +180,7 @@ final class RecordingUITests: XCTestCase {
         XCTAssertEqual(title.label, "Recording recovered")
         XCTAssertTrue(app.buttons["recordNoteButton"].isHittable, "The card never covers the record control")
         XCTAssertEqual(rows(app).count, 1)
-        capture("recovery-card-light", app)
-        XCUIDevice.shared.appearance = .dark
-        sleep(1)
-        capture("recovery-card-dark", app)
-        XCUIDevice.shared.appearance = .light
+        capture("recovery-card-light", app) // Jot is light-only (preferredColorScheme(.light))
         let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noticeAction-recovered-'")).firstMatch
         XCTAssertEqual(open.label, "Open note")
         open.tap()

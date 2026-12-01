@@ -44,7 +44,7 @@ struct NoticeCard: View {
             }
             Text(notice.message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary) // full contrast on the translucent surface
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("noticeMessage")
             if let title = notice.actionTitle, let action = notice.action {
@@ -55,12 +55,15 @@ struct NoticeCard: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
-                .jotGlass(in: Capsule(), interactive: true, tint: Color(red: 243 / 255, green: 61 / 255, blue: 103 / 255))
+                .jotGlass(in: Capsule(), interactive: true, tint: Color(red: 0.76, green: 0.10, blue: 0.30)) // deeper Jot pink: white text passes contrast
                 .accessibilityIdentifier("noticeAction-\(notice.id)")
             }
         }
         .padding(14)
         .jotGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // Like the recording panel and the system tab bar, the card stops growing at the larger
+        // accessibility sizes so it does not take over the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("notice-\(notice.id)")
     }

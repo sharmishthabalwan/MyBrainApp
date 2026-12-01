@@ -365,8 +365,8 @@ final class LibraryStore: ObservableObject {
     }
 
     /// The line written into a recovered recording's new note.
-    static func cutShortLine(duration: Double) -> String {
-        "Recording stopped at \(RecordingPanel.format(duration)) because Jot was closed."
+    static func cutShortLine(_ asset: AudioAsset) -> String {
+        "Recording stopped at \(asset.durationLabel) because Jot was closed."
     }
 
     /// Finds recordings left unsaved because Jot was closed and saves each one as a note, exactly
@@ -402,10 +402,10 @@ final class LibraryStore: ObservableObject {
                     continue
                 }
                 do {
-                    try await saveRecording(draft, title: draft.title, content: Self.cutShortLine(duration: asset.duration))
+                    try await saveRecording(draft, title: draft.title, content: Self.cutShortLine(asset))
                     autoSaved += 1
                     post(JotNotice(id: "recovered-\(draft.noteID.uuidString)", title: "Recording recovered",
-                                   message: "Jot was closed while recording, so the \(RecordingPanel.format(asset.duration)) it had recorded was saved as a note. It will be transcribed automatically.",
+                                   message: "Jot was closed while recording, so the \(asset.durationLabel) it had recorded was saved as a note. It will be transcribed automatically.",
                                    actionTitle: "Open note", action: .openNote(draft.noteID)))
                 } catch {
                     pending.append(draft) // A failed save stays for review; its files are kept.

@@ -394,7 +394,7 @@ final class RecordingSegmentTests: XCTestCase {
         XCTAssertEqual(second.notes.count, 1)
         let note = try XCTUnwrap(second.notes.first)
         XCTAssertEqual(note.id, draft.noteID)
-        XCTAssertEqual(note.content, LibraryStore.cutShortLine(duration: try XCTUnwrap(note.audio).duration))
+        XCTAssertEqual(note.content, LibraryStore.cutShortLine(try XCTUnwrap(note.audio)))
         XCTAssertEqual(note.content, "Recording stopped at 0:01 because Jot was closed.")
         XCTAssertTrue(second.recoveredRecordings.isEmpty)
         let card = try XCTUnwrap(second.notices.first)
