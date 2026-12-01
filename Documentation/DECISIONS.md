@@ -2,6 +2,16 @@
 
 The dated record of owner decisions and approved scopes. Newest entries are at the top. `AGENTS.md` holds the standing rules; `Documentation/STATUS.md` holds the current state. Where an older entry conflicts with a newer one, the newer one governs.
 
+## 30 November 2026 · recording review and parallel work
+
+After the first round of on-phone checks:
+
+- **Older voice notes are transcribed automatically too**, not only new ones, and the transcript is saved with the note.
+- **The interruption message** closes by itself 10 seconds after the call ends, has a close cross on the right, and uses a lighter, more see-through background.
+- **The capture bar and recording panel use the glass style** in every state.
+- **The note screen gets a bottom row of actions:** Delete, Move (to an area) and Star. Star will later feed Insights AI review and flashcards; that part is future scope. This is its own milestone in a separate session.
+- **The owner's phone testing does not block other work.** Independent milestones run in parallel sessions. The owner tests at night and in the morning.
+
 ## 30 November 2026 · testing does not gate execution
 
 Decided by the owner in the Architect session, answering "May pull requests merge on my review and your OK, with your phone testing afterwards?" with "Yes, test after merge":

@@ -42,7 +42,10 @@ struct TranscriptSection: View {
                     .font(.footnote)
                     .accessibilityIdentifier("transcriptionMessage")
             }
-            if runID != nil {
+            if runID == nil, store.autoTranscribingAssetID == asset.id {
+                ProgressView("Transcribing automatically…")
+                    .accessibilityIdentifier("autoTranscribingProgress")
+            } else if runID != nil {
                 ProgressView("Transcribing…")
                 Button("Cancel transcription") {
                     Task { await store.cancelTranscription() }
@@ -82,7 +85,7 @@ struct TranscriptSection: View {
                 }
             }
         }
-        .task { await load() }
+        .task(id: store.notesRevision) { await load() }
         .task(id: runID) {
             guard runID != nil else { return }
             await run()

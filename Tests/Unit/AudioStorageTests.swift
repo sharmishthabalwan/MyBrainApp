@@ -48,7 +48,7 @@ final class AudioStorageTests: XCTestCase {
         let replay = try await repo.saveRecording(asset, title: "Stale draft title")
         XCTAssertEqual(replay, edited)
         try await vault.acknowledge(published)
-        let recovered = try await vault.recover()
+        let recovered = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertTrue(recovered.drafts.isEmpty)
         try await repo.close()
         let reopened = try await NoteRepository.open(at: url)
@@ -72,7 +72,7 @@ final class AudioStorageTests: XCTestCase {
         catch { XCTAssertEqual(error as? NoteStoreError, .saveFailed) }
         let empty = try await repo.notes()
         XCTAssertTrue(empty.isEmpty)
-        let recovered = try await repo.audioVault.recover()
+        let recovered = try await AudioVault(root: repo.audioVault.root).recover() // as on the next launch
         XCTAssertEqual(recovered.drafts, [published])
         _ = try await repo.audioVault.verifiedURL(asset)
         _ = try await repo.saveRecording(asset, title: published.title)
@@ -88,14 +88,14 @@ final class AudioStorageTests: XCTestCase {
         let active = try await repo.audioVault.begin()
         try Self.fixture(at: await repo.audioVault.recordingURL(active))
         let vault = AudioVault(root: root.appendingPathComponent("Audio"))
-        let recovered = try await vault.recover()
+        let recovered = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertEqual(recovered.drafts.count, 1)
         let ready = try XCTUnwrap(recovered.drafts.first)
         XCTAssertNotNil(ready.asset)
         let published = try await vault.publish(ready, title: "Recovered")
         _ = try await repo.saveRecording(XCTUnwrap(published.asset), title: published.title)
         // A crash after DB commit but before acknowledgment must not duplicate or erase the note.
-        let afterCommit = try await vault.recover()
+        let afterCommit = try await AudioVault(root: vault.root).recover() // as on the next launch
         let committed = try await repo.recordingIsCommitted(XCTUnwrap(afterCommit.drafts.first))
         XCTAssertTrue(committed)
         try await vault.acknowledge(published)
@@ -118,7 +118,7 @@ final class AudioStorageTests: XCTestCase {
         do { _ = try await repo.audioVault.verifiedURL(asset); XCTFail("Missing audio must fail") } catch { }
         let notes = try await repo.notes()
         XCTAssertTrue(notes.isEmpty)
-        let recovery = try await repo.audioVault.recover()
+        let recovery = try await AudioVault(root: repo.audioVault.root).recover() // as on the next launch
         XCTAssertEqual(recovery.drafts.count, 1)
         try await repo.close()
     }
@@ -129,11 +129,11 @@ final class AudioStorageTests: XCTestCase {
         let draft = try await vault.begin()
         let file = try await vault.recordingURL(draft)
         try Data("partial recording".utf8).write(to: file)
-        let recovery = try await vault.recover()
+        let recovery = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertEqual(recovery.drafts, [draft])
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try await vault.discard(draft)
-        let after = try await vault.recover()
+        let after = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertTrue(after.drafts.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
@@ -181,7 +181,7 @@ final class AudioStorageTests: XCTestCase {
         try FileManager.default.copyItem(at: source, to: final)
         try await vault.discard(ready)
         XCTAssertFalse(FileManager.default.fileExists(atPath: final.path))
-        let recovery = try await vault.recover()
+        let recovery = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertTrue(recovery.drafts.isEmpty)
     }
 
@@ -227,7 +227,7 @@ final class AudioStorageTests: XCTestCase {
         object["version"] = 99
         let bytes = try JSONSerialization.data(withJSONObject: object)
         try bytes.write(to: journal)
-        let recovery = try await vault.recover()
+        let recovery = try await AudioVault(root: vault.root).recover() // as on the next launch
         XCTAssertNotNil(recovery.issue)
         XCTAssertEqual(try Data(contentsOf: journal), bytes)
         let orphan = try await vault.hasUnreferencedFiles(knownIDs: [])
