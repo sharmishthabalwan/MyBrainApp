@@ -45,7 +45,7 @@ Real-device evidence: the owner performed each check by hand on the phone and re
 
 Owner feedback from this run: recording should start in place rather than on a separate screen, with Pause, paused playback, Resume, confirmed Delete and the record control turning into Save. While recording continues in the background, a lock screen and Dynamic Island widget should show a recording indicator, a running counter and a Stop that saves. A first mockup of that widget has been shown to the owner; it is not built.
 
-## Inline phone recording (branch `claude/recording-ux-42b615`, pull request 7 open)
+## Inline phone recording (pull request 7, merged)
 
 29 November 2026. Tapping the mic on All starts recording right there: the bottom bar grows into a panel showing the duration and waveform, with Delete · Pause/Resume · Save. Pause is instant; while paused the person can play back what they have so far, then Resume. Delete asks first and leaves the recording paused if kept. Save, which sits where the mic was, creates a new voice note that can be given a title and text like any other note. The panel stays visible if a note is opened mid-recording.
 
@@ -65,7 +65,8 @@ Owner feedback from this run: recording should start in place rather than on a s
 
 | Branch | Work | State |
 | --- | --- | --- |
-| `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | In review after the Architect review; see above |
+| `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | Merged into `main` |
+| `claude/cranky-davinci-54a8b5` | Data model version 7: several recordings per note, photo and video records, text-edit time, deletion marker; backup format 2 | Pull request 10 open for review. No screens changed. One-way: export a backup on the phone before installing |
 | `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted, Move, Star (data-model version 7) | Separate session |
 | `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
 
@@ -90,9 +91,24 @@ Owner feedback from this run: recording should start in place rather than on a s
 
 The three `codex/*` branches were built against an older baseline. Integrate their intended pieces into current `main`; do not copy their whole `App` folder over it.
 
+## Data model version 7 (branch `claude/cranky-davinci-54a8b5`, not on `main`)
+
+Storage only; the one visible change is that "Last edited" on a note now shows the last text edit. Evidence (30 November):
+- 101 unit and integration tests pass on an iPhone 17 Simulator (iOS 27.2), after merging current `main`. They include a migration test from a version 6 store, a version 6 store with a note missing its dates, and the restore of a real backup written by the version 6 app (`Tests/Fixtures/V6Backup`).
+- An upgrade in place on the Simulator (the version 6 app from `main`, then version 7 installed over it, no uninstall) kept every note, pin, Area, recording and transcript. The audio checksum was unchanged.
+- UI tests compared with `main` (30 November, one Simulator, one run at a time): 18 of 29 pass on the branch, and all 11 failures also fail on `main`. No regression. The pull request has the per-test table.
+
+Not tested on a real iPhone.
+
+- A note can hold several recordings (`AudioAsset.position`) and photo or video records (`MediaAsset`). `NoteRepository.appendRecording`, `addMedia`, `reorderMedia` and `media(noteID:)` exist; no screen uses them yet. `Note.audio` still returns the first recording for existing screens.
+- `textEditedAt` changes only when title or body text changes; library order uses it. Existing notes took their `updatedAt`.
+- `deletedAt` exists, but nothing sets it: there is still no delete action. A note that has it is left out of the library, search, Area members and media lists, and cannot be changed. Recovery, the stray-audio check and backups still count it, so its audio is never orphaned. Backups include such notes, with no marker in their Markdown; that is for the owner to decide with the delete feature.
+- Backups are now format 2 (`jot.snapshot.v2`). Format 1 backups from the version 6 app still restore. An older build cannot open a version 7 library or a format 2 backup.
+- Photo and video files are expected in `Media/Files/` beside the library. Copying them in is the photo-notes feature's job. Starting a recording for an existing note needs a small `AudioVault` change, left to the multi-recording feature.
+
 ## Not started
 
-Watch-to-iPhone transfer, Android app, video notes, several recordings per note (parked), AI reflection.
+Watch-to-iPhone transfer, Android app, photo and video capture screens, several-recordings screens (parked; their storage is in version 7), AI reflection.
 
 ## Open gates
 
@@ -108,7 +124,7 @@ Watch-to-iPhone transfer, Android app, video notes, several recordings per note 
 1. Run the app on the owner's iPhone and fix what breaks. Partly done: see "First iPhone run"; four checks remain.
 2. Integrate the new recording controls and the Control Centre entry. Recording controls are in flight; then the lock screen and Dynamic Island recording widget.
 3. Thin on-device Obsidian folder test, then a text-only two-way pilot, then media.
-4. Photo notes. Several recordings per note is parked for a later, separate migration.
+4. Photo notes. Several recordings per note is parked as a feature; its storage is already in the version 7 migration (pull request 10), so a later screen needs no further model change.
 5. Apple Watch app. First build (record and keep on the Watch) is on `milestone/watch-recorder`; next is transfer to the iPhone, then Pin and Area after saving.
 6. CarPlay, once Apple grants the permission.
 7. App Store release.

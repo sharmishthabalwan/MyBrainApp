@@ -359,7 +359,7 @@ final class LibraryStore: ObservableObject {
                     if !messages.contains(text) { messages.append(text) }
                 }
             }
-            let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
+            let knownIDs = try await repository.referencedAudioIDs().union(recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
                 messages.append("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
             }

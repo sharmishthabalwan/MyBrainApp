@@ -95,6 +95,7 @@ final class AreaPersistence {
     func assign(noteID: UUID, areaIDs: Set<String>) async throws -> AreaCatalog {
         try await write { context in
             let note = try Self.find("StoredNote", id: noteID as NSUUID, context: context)
+            guard !NoteRepository.isHidden(note) else { throw AreaStoreError.invalidArea }
             let existing = note.value(forKey: "areaMemberships") as? Set<NSManagedObject> ?? []
             var remaining = areaIDs
             for row in existing {
@@ -166,9 +167,11 @@ final class AreaPersistence {
                   let area = row.value(forKey: "area") as? NSManagedObject,
                   let areaID = area.value(forKey: "id") as? String, ids.contains(areaID),
                   row.value(forKey: "origin") as? String == "manual",
-                  catalog.memberships[noteID, default: []].insert(areaID).inserted else {
+                  !(catalog.memberships[noteID]?.contains(areaID) ?? false) else {
                 throw AreaStoreError.unavailable
             }
+            // Memberships of hidden notes are kept in the store but not listed.
+            if !NoteRepository.isHidden(note) { catalog.memberships[noteID, default: []].insert(areaID) }
         }
         return catalog
     }

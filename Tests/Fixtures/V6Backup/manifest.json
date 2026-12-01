@@ -1,0 +1,141 @@
+{
+  "files" : {
+    "Attachments/1A962D12-DF98-4176-BD2B-CE3A8A76064A.m4a" : {
+      "byteCount" : 62092,
+      "sha256" : "6b311b65b5a0266191fe1b3a6ffdfcb7a2c5121c6b20053467371911fe0cb0e0"
+    },
+    "Notes/Synthetic-pinned--11111111-1111-4111-8111-111111111111.md" : {
+      "byteCount" : 363,
+      "sha256" : "6a56a13e45c84fb875b82c259cdedabc93cb5278028710d31c28d1bd9d4f8bf3"
+    },
+    "Notes/Synthetic-voice--D78F98E7-DF19-4AB1-A60E-B60F94855AEA.md" : {
+      "byteCount" : 432,
+      "sha256" : "62178db5fb4c146bb6f8bedbae5291db2d8053be93739c38e8a24e25be19f6e3"
+    },
+    "Notes/Untitled-synthetic-note--22222222-2222-4222-8222-222222222222.md" : {
+      "byteCount" : 275,
+      "sha256" : "fe38fb494afc864116b8a3530ffcb142b5e4a3b19115a6b8b11935ca54b4c031"
+    }
+  },
+  "library" : {
+    "areas" : [
+      {
+        "id" : "custom-work",
+        "name" : "Projects",
+        "swatch" : "coral"
+      },
+      {
+        "id" : "initial-mint",
+        "name" : "Fitness",
+        "swatch" : "mint"
+      }
+    ],
+    "createdAt" : 817708739.890138,
+    "format" : "jot.snapshot.v1",
+    "libraryID" : "33333333-3333-4333-8333-333333333333",
+    "memberships" : [
+      {
+        "areaID" : "custom-work",
+        "noteID" : "11111111-1111-4111-8111-111111111111",
+        "origin" : "manual"
+      },
+      {
+        "areaID" : "initial-mint",
+        "noteID" : "11111111-1111-4111-8111-111111111111",
+        "origin" : "manual"
+      },
+      {
+        "areaID" : "initial-mint",
+        "noteID" : "D78F98E7-DF19-4AB1-A60E-B60F94855AEA",
+        "origin" : "manual"
+      }
+    ],
+    "notes" : [
+      {
+        "captureMethod" : "text",
+        "capturedText" : "Synthetic fixture text café 🧠 https://example.com/a",
+        "content" : "Synthetic fixture text café 🧠 https://example.com/a\nEdited once",
+        "createdAt" : 817708739.184409,
+        "id" : "11111111-1111-4111-8111-111111111111",
+        "isPinned" : true,
+        "revision" : 2,
+        "schemaVersion" : 1,
+        "sourcePlatform" : "iOS",
+        "sourceURLs" : [
+
+        ],
+        "title" : "Synthetic pinned",
+        "updatedAt" : 817708739.209078
+      },
+      {
+        "captureMethod" : "text",
+        "capturedText" : "Untitled synthetic note",
+        "content" : "Untitled synthetic note",
+        "createdAt" : 817708739.243766,
+        "id" : "22222222-2222-4222-8222-222222222222",
+        "isPinned" : false,
+        "revision" : 1,
+        "schemaVersion" : 1,
+        "sourcePlatform" : "iOS",
+        "sourceURLs" : [
+
+        ],
+        "title" : "",
+        "updatedAt" : 817708739.243766
+      },
+      {
+        "audio" : {
+          "byteCount" : 62092,
+          "channels" : 1,
+          "checksum" : "6b311b65b5a0266191fe1b3a6ffdfcb7a2c5121c6b20053467371911fe0cb0e0",
+          "codec" : "aac",
+          "createdAt" : 817708739.248154,
+          "duration" : 0.25,
+          "id" : "1A962D12-DF98-4176-BD2B-CE3A8A76064A",
+          "noteID" : "D78F98E7-DF19-4AB1-A60E-B60F94855AEA",
+          "relativePath" : "Files/1A962D12-DF98-4176-BD2B-CE3A8A76064A.m4a",
+          "sampleRate" : 48000
+        },
+        "captureMethod" : "voice",
+        "capturedText" : "",
+        "content" : "",
+        "createdAt" : 817708739.248154,
+        "id" : "D78F98E7-DF19-4AB1-A60E-B60F94855AEA",
+        "isPinned" : false,
+        "revision" : 1,
+        "schemaVersion" : 3,
+        "sourcePlatform" : "iOS",
+        "sourceURLs" : [
+
+        ],
+        "title" : "Synthetic voice",
+        "updatedAt" : 817708739.821127
+      }
+    ],
+    "scope" : "saved-notes-only",
+    "snapshotID" : "98A43D7F-C922-4F49-997F-C07A3308D86E",
+    "transcripts" : [
+      {
+        "attemptID" : "1FB96B32-4E44-4BEE-9C93-B104FDA515BE",
+        "audioAssetID" : "1A962D12-DF98-4176-BD2B-CE3A8A76064A",
+        "completedAt" : 817708739.884633,
+        "createdAt" : 817708739.853831,
+        "engine" : "fixture.generated",
+        "id" : "28F05C7B-574D-4479-A9EE-9AC3D74BB0CB",
+        "locale" : "en-IN",
+        "noteID" : "D78F98E7-DF19-4AB1-A60E-B60F94855AEA",
+        "onDevice" : true,
+        "runtimeVersion" : "test-1",
+        "sourceChecksum" : "6b311b65b5a0266191fe1b3a6ffdfcb7a2c5121c6b20053467371911fe0cb0e0",
+        "status" : "succeeded",
+        "text" : "Synthetic transcript for the version six fixture",
+        "updatedAt" : 817708739.884636
+      }
+    ]
+  },
+  "noteStateHashes" : {
+    "11111111-1111-4111-8111-111111111111" : "1c0568b537416a86215020c466c9f0fe62cf2ef89079be9eaf225519ff86376a",
+    "22222222-2222-4222-8222-222222222222" : "aaf5e08753bf10ede2f9f7a3adca6e6f109f15e769c29c52ddd449e3a3a7f761",
+    "D78F98E7-DF19-4AB1-A60E-B60F94855AEA" : "48451518200cca817ee6d6f83955906d09474ad13faa546a473374cd47ffb30d"
+  }
+}

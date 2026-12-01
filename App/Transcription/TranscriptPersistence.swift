@@ -25,6 +25,10 @@ final class TranscriptPersistence {
         return try await context.perform {
             do {
                 let audio = try Self.audioObject(asset, in: context)
+                // A note with a deletion marker cannot start a new transcription.
+                guard let owner = audio.value(forKey: "note") as? NSManagedObject, !NoteRepository.isHidden(owner) else {
+                    throw NoteStoreError.missingNote
+                }
                 let request = NSFetchRequest<NSManagedObject>(entityName: "Transcript")
                 request.predicate = NSPredicate(format: "audioAssetID == %@ AND locale == %@ AND engine == %@", asset.id as NSUUID, locale, engine)
                 let matches = try context.fetch(request)
@@ -137,7 +141,7 @@ final class TranscriptPersistence {
         let context = context
         return try await context.perform {
             let request = NSFetchRequest<NSManagedObject>(entityName: "StoredNote")
-            request.predicate = Self.noteSearchPredicate(terms: terms)
+            request.predicate = NoteRepository.visible(Self.noteSearchPredicate(terms: terms))
             return try Set(context.fetch(request).map {
                 guard let id = $0.value(forKey: "id") as? UUID else { throw NoteStoreError.invalidData }
                 // Validate matched provenance as well as the SQL search condition.
