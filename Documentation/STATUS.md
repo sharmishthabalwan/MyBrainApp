@@ -45,13 +45,13 @@ Real-device evidence: the owner performed each check by hand on the phone and re
 
 Owner feedback from this run: recording should start in place rather than on a separate screen, with Pause, paused playback, Resume, confirmed Delete and the record control turning into Save. While recording continues in the background, a lock screen and Dynamic Island widget should show a recording indicator, a running counter and a Stop that saves. A first mockup of that widget has been shown to the owner; it is not built.
 
-## Inline phone recording (branch `claude/recording-ux-42b615`, pull request 7 open)
+## Inline phone recording (on `main`, pull request 7 merged)
 
 29 November 2026. Tapping the mic on All starts recording right there: the bottom bar grows into a panel showing the duration and waveform, with Delete · Pause/Resume · Save. Pause is instant; while paused the person can play back what they have so far, then Resume. Delete asks first and leaves the recording paused if kept. Save, which sits where the mic was, creates a new voice note that can be given a title and text like any other note. The panel stays visible if a note is opened mid-recording.
 
 - **Background and lock screen:** recording no longer stops on leaving the app. The app declares the audio background mode. Calls and other interruptions, a disconnected microphone, an audio-system restart and the ten-minute limit still stop the recording and save what was captured.
 - **How pause works:** each stretch between pauses is recorded to its own uncompressed CAF file. CAF leaves its length open until the file is closed, so a stretch stays readable even if iOS ends Jot mid-recording (checked by copying a file while it was still being written). Save encodes all stretches once into the AAC original. Stretches use about 5.8 MB a minute until Save; the saved note is about 0.5 MB a minute.
-- **Recovery:** if Jot is ended while paused or while recording, the stretches are recovered on the next launch under "Unfinished recordings", up to the last audio written. A stretch that still cannot be read is kept under `Kept/<note id>/` in Jot's private files, never deleted. The person is told once, at Save or on the next launch. Including kept parts in backup/export is a follow-up.
+- **Recovery (1 December, branch `claude/auto-recover-recordings`):** a recording left unsaved because Jot was closed is saved as a note by itself on the next launch, exactly like Save, and transcribed automatically. The note's text says "Recording stopped at 0:06 because Jot was closed." (app-written, editable). A card on the home screen says "Recording recovered" with an "Open note" button. Only unsafe cases stay under "Unfinished recordings" for review, each with its own card: a conflict with an existing note, no readable audio, or a save that fails. Relaunching mid-recovery never creates a second note; a recording in progress is never touched; no audio is deleted. A stretch that cannot be read is kept under `Kept/<note id>/` in Jot's private files and reported once by a card; backup/export of kept parts is a follow-up. Owner's real-iPhone force-quit test on 1 December: audio and transcript survived.
 - **Automatic transcription:** one minute after a voice note is saved, Jot transcribes it on the iPhone with Apple's model and stores the transcript with the note. It is shown on the note screen and found by search. It runs only while Jot is open and not recording. It never downloads the speech model (that stays a tap) and never changes the note's own text. iOS does not let a suspended app wake itself a minute later, so a note saved just before leaving Jot is transcribed the next time Jot is opened. Failed or cancelled attempts retry then too; a recording with no speech is not retried. It also works through older voice notes without a transcript, one at a time, newest first (owner decision, 30 November).
 - **For the Live Activity:** the recorder belongs to the library (`LibraryStore.recorder`), so code outside the panel can read `phase` and `elapsed` and call `save()`.
 - **No data-model change.** Still one recording per note.
@@ -65,7 +65,7 @@ Owner feedback from this run: recording should start in place rather than on a s
 
 | Branch | Work | State |
 | --- | --- | --- |
-| `claude/recording-ux-42b615` | Inline phone recording, background capture, automatic transcription (pull request 7) | In review after the Architect review; see above |
+| `claude/auto-recover-recordings` | Recovered recordings save themselves; notice cards for recovery messages | Pull request open; Simulator-tested |
 | `claude/note-actions-bar-d28d89` | Note screen actions: Delete to Recently deleted, Move, Star (data-model version 7) | Separate session |
 | `milestone/watch-recorder` | First Apple Watch app: record and keep voice notes on the Watch alone | Merged (pull request 11). Simulator-tested with generated audio; see "Apple Watch app" below |
 

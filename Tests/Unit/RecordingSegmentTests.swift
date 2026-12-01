@@ -363,12 +363,86 @@ final class RecordingSegmentTests: XCTestCase {
         await recorder.save()
         XCTAssertEqual(recorder.phase, .review)
         XCTAssertTrue(store.notes.isEmpty)
-        let relaunched = LibraryStore(testStoreURL: url)
+        // On the next launch the automatic save fails again, so the recording stays for review.
+        let relaunched = LibraryStore(testStoreURL: url, failFirstSave: true)
         Self.libraries.append(relaunched)
         await relaunched.load()
         XCTAssertEqual(relaunched.recoveredRecordings.count, 1)
+        XCTAssertTrue(relaunched.notes.isEmpty)
         XCTAssertEqual(try XCTUnwrap(relaunched.recoveredRecordings.first?.asset).duration, 0.7, accuracy: 0.35)
         XCTAssertNil(relaunched.audioRecoveryError)
+        XCTAssertEqual(relaunched.notices.first?.action, .reviewRecording(try XCTUnwrap(relaunched.recoveredRecordings.first?.id)))
+    }
+
+    // MARK: Automatic recovery
+
+    private func launch(_ url: URL, failFirstSave: Bool = false) async -> LibraryStore {
+        let store = LibraryStore(testStoreURL: url, failFirstSave: failFirstSave)
+        Self.libraries.append(store)
+        await store.load()
+        return store
+    }
+
+    func testRecordingCutShortByClosingJotIsSavedOnceWithALineAndTranscribed() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
+        let draft = try await vault.begin()
+        try tone(try await vault.nextPartURL(draft), seconds: 1.0)
+        // Jot is closed here, mid-recording. Next launch:
+        let second = await launch(url)
+        XCTAssertEqual(second.notes.count, 1)
+        let note = try XCTUnwrap(second.notes.first)
+        XCTAssertEqual(note.id, draft.noteID)
+        XCTAssertEqual(note.content, LibraryStore.cutShortLine(duration: try XCTUnwrap(note.audio).duration))
+        XCTAssertEqual(note.content, "Recording stopped at 0:01 because Jot was closed.")
+        XCTAssertTrue(second.recoveredRecordings.isEmpty)
+        let card = try XCTUnwrap(second.notices.first)
+        XCTAssertEqual(card.title, "Recording recovered")
+        XCTAssertEqual(card.actionTitle, "Open note")
+        XCTAssertEqual(card.action, .openNote(draft.noteID))
+        XCTAssertLessThanOrEqual(try XCTUnwrap(second.lastAutomaticTranscriptionRequest), 2, "transcription is scheduled within seconds, not after the usual minute")
+        // Recovery running again, and another launch, create nothing new.
+        await second.recoverRecordings()
+        XCTAssertEqual(second.notes.count, 1)
+        let third = await launch(url)
+        XCTAssertEqual(third.notes.count, 1)
+        XCTAssertTrue(third.notices.isEmpty)
+        let root = await vault.root
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(try XCTUnwrap(note.audio).relativePath).path))
+    }
+
+    func testAConflictWithAnExistingNoteStillGoesToReview() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
+        // A saved voice note…
+        let saved = try await vault.begin()
+        try tone(try await vault.nextPartURL(saved), seconds: 0.5)
+        try await first.saveRecording(try await vault.finish(saved), title: "")
+        let existing = try XCTUnwrap(first.notes.first)
+        // …and a leftover recording whose journal claims the same note.
+        let stray = AudioDraft(id: UUID(), noteID: existing.id, createdAt: .now, title: "", asset: nil, published: false)
+        let root = await vault.root
+        try JSONEncoder().encode(stray).write(to: root.appendingPathComponent("Staging/\(stray.id.uuidString).json"))
+        let parts = root.appendingPathComponent("Staging/\(stray.id.uuidString)-parts")
+        try FileManager.default.createDirectory(at: parts, withIntermediateDirectories: true)
+        try tone(parts.appendingPathComponent("part-000.caf"), seconds: 0.5)
+        let second = await launch(url)
+        XCTAssertEqual(second.notes.count, 1, "nothing saved over the existing note")
+        XCTAssertEqual(second.recoveredRecordings.map(\.id), [stray.id])
+        XCTAssertEqual(second.notices.first { $0.id.hasPrefix("review-") }?.actionTitle, "Review recording")
+    }
+
+    func testARecordingWithNoReadableAudioStaysForReview() async throws {
+        let url = try folder().appendingPathComponent("Library.sqlite")
+        let first = await launch(url)
+        let vault = try XCTUnwrap(first.audioVault)
+        let draft = try await vault.begin()
+        try Data(repeating: 7, count: 4096).write(to: try await vault.nextPartURL(draft))
+        let second = await launch(url)
+        XCTAssertTrue(second.notes.isEmpty)
+        XCTAssertEqual(second.recoveredRecordings.map(\.id), [draft.id])
     }
 
     /// Save and Delete tapped while Resume is still reopening the microphone are refused, so

@@ -212,7 +212,11 @@ final class LibraryStore: ObservableObject {
 
     /// Asks for an automatic transcription pass after `seconds`. A pass already transcribing is never
     /// cancelled by a new request; it simply looks again when it finishes.
+    /// The delay of the most recent request, for tests.
+    private(set) var lastAutomaticTranscriptionRequest: TimeInterval?
+
     func scheduleAutomaticTranscription(after seconds: TimeInterval) {
+        lastAutomaticTranscriptionRequest = seconds
         if autoTranscriptionPassRunning { autoTranscriptionRerun = true; return }
         autoTranscriptionWake?.cancel()
         autoTranscriptionWake = Task { [weak self] in
@@ -339,6 +343,37 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Cards for messages that need attention (recovered recordings, kept parts, review).
+    @Published private(set) var notices: [JotNotice] = []
+
+    func dismissNotice(_ id: String) { notices.removeAll { $0.id == id } }
+
+    private func post(_ notice: JotNotice) {
+        notices.removeAll { $0.id == notice.id }
+        notices.append(notice)
+    }
+
+    /// One "needs review" card for whatever is still waiting, kept in step with the list.
+    private func refreshReviewNotice() {
+        notices.removeAll { $0.id.hasPrefix("review-") }
+        guard let first = recoveredRecordings.first else { return }
+        let count = recoveredRecordings.count
+        post(JotNotice(id: "review-\(first.id.uuidString)", title: "Recording needs review",
+                       message: count == 1 ? "Jot found a recording it couldn’t save by itself. Its audio is kept."
+                                           : "Jot found \(count) recordings it couldn’t save by themselves. Their audio is kept.",
+                       actionTitle: "Review recording", action: .reviewRecording(first.id)))
+    }
+
+    /// The line written into a recovered recording's new note.
+    static func cutShortLine(duration: Double) -> String {
+        "Recording stopped at \(RecordingPanel.format(duration)) because Jot was closed."
+    }
+
+    /// Finds recordings left unsaved because Jot was closed and saves each one as a note, exactly
+    /// like Save, with a line saying it was cut short; it is then transcribed automatically.
+    /// Saving is keyed to the recording's own note ID, so a relaunch mid-recovery never creates a
+    /// second note. Only unsafe cases stay for review: a conflict, no readable audio, or a save
+    /// that fails. A recording in progress is never touched. Audio is never deleted here.
     func recoverRecordings() async {
         guard isReady, !isRecoveringAudio, let repository else { return }
         isRecoveringAudio = true
@@ -346,37 +381,74 @@ final class LibraryStore: ObservableObject {
         do {
             let recovery = try await repository.audioVault.recover(excluding: activeRecordingIDs)
             var pending: [AudioDraft] = []
+            var autoSaved = 0
             // Every message is kept; none replaces another.
             var messages: [String] = recovery.issue.map { [$0] } ?? []
+            func note(_ text: String) { if !messages.contains(text) { messages.append(text) } }
             for draft in recovery.drafts {
-                do {
-                    if try await repository.recordingIsCommitted(draft) {
-                        try await repository.audioVault.acknowledge(draft)
-                    } else { pending.append(draft) }
-                } catch {
+                let committed: Bool
+                do { committed = try await repository.recordingIsCommitted(draft) }
+                catch {
                     pending.append(draft)
-                    let text = "A recording needs recovery review. Its files have been retained."
-                    if !messages.contains(text) { messages.append(text) }
+                    note("A recording needs recovery review. Its files have been retained.")
+                    continue
+                }
+                if committed {
+                    try? await repository.audioVault.acknowledge(draft)
+                    continue
+                }
+                guard let asset = draft.asset, !activeRecordingIDs.contains(draft.id) else {
+                    pending.append(draft) // No readable audio: review keeps today's behaviour.
+                    continue
+                }
+                do {
+                    try await saveRecording(draft, title: draft.title, content: Self.cutShortLine(duration: asset.duration))
+                    autoSaved += 1
+                    post(JotNotice(id: "recovered-\(draft.noteID.uuidString)", title: "Recording recovered",
+                                   message: "Jot was closed while recording, so the \(RecordingPanel.format(asset.duration)) it had recorded was saved as a note. It will be transcribed automatically.",
+                                   actionTitle: "Open note", action: .openNote(draft.noteID)))
+                } catch {
+                    pending.append(draft) // A failed save stays for review; its files are kept.
                 }
             }
             let knownIDs = Set(notes.compactMap { $0.audio?.id } + recovery.drafts.map(\.id))
             if try await repository.audioVault.hasUnreferencedFiles(knownIDs: knownIDs) {
-                messages.append("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
+                note("Additional audio files need recovery review. They have been retained, and your library has not been reset.")
+            }
+            if !recovery.keptParts.isEmpty {
+                let owner = recovery.keptParts.compactMap { UUID(uuidString: String($0.prefix { $0 != "/" })) }.first
+                let ownerSaved = owner.map { id in notes.contains { $0.id == id } } ?? false
+                post(JotNotice(id: "kept-\(recovery.keptParts.count)-\(recovery.keptParts.first ?? "")", title: "Part of a recording couldn’t be read",
+                               message: "That part has been kept in Jot’s private files. The rest of the audio is in the note.",
+                               actionTitle: ownerSaved ? "Open note" : nil, action: ownerSaved ? owner.map { .openNote($0) } : nil))
+            }
+            let other = messages.filter { $0 != AudioVault.keptPartMessage && !$0.hasPrefix("A recording needs recovery review") }
+            if !other.isEmpty {
+                post(JotNotice(id: "recovery-issue", title: "Some recording files need attention",
+                               message: other.joined(separator: " "), actionTitle: "Try again", action: .retryRecovery))
+            } else {
+                notices.removeAll { $0.id == "recovery-issue" }
             }
             audioRecoveryError = messages.isEmpty ? nil : messages.joined(separator: " ")
             // Only now that the message is on screen are the kept parts recorded as reported.
             try? await repository.audioVault.markKeptPartsReported(recovery.keptParts)
             recoveredRecordings = pending
+            refreshReviewNotice()
+            // Recovered notes are already more than a minute old: transcribe them soon.
+            if autoSaved > 0 { scheduleAutomaticTranscription(after: 2) }
         } catch {
             audioRecoveryError = "Recording recovery could not be opened. Your existing notes are still available; audio files have not been removed."
+            post(JotNotice(id: "recovery-issue", title: "Recordings couldn’t be checked",
+                           message: "Jot couldn’t open its recording recovery files. Your notes are still available and no audio was removed.",
+                           actionTitle: "Try again", action: .retryRecovery))
         }
     }
 
-    func saveRecording(_ draft: AudioDraft, title: String) async throws {
+    func saveRecording(_ draft: AudioDraft, title: String, content: String = "") async throws {
         guard isReady, let repository else { throw NoteStoreError.storeUnavailable }
         let published = try await repository.audioVault.publish(draft, title: title)
         guard let asset = published.asset else { throw AudioCaptureError.invalidRecording }
-        let note = try await repository.saveRecording(asset, title: title)
+        let note = try await repository.saveRecording(asset, title: title, content: content)
         if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = note }
         else { notes.append(note) }
         notes.sort {
@@ -385,6 +457,7 @@ final class LibraryStore: ObservableObject {
         }
         notesRevision += 1
         recoveredRecordings.removeAll { $0.id == draft.id }
+        refreshReviewNotice()
         scheduleAutomaticTranscription(after: autoTranscriptionDelay)
         do { try await repository.audioVault.acknowledge(published) }
         catch { audioRecoveryError = "Your recording is saved. A recovery copy is still waiting for cleanup; your saved audio has been kept." }
@@ -395,6 +468,7 @@ final class LibraryStore: ObservableObject {
         guard try await !repository.recordingIsCommitted(draft) else { throw AudioCaptureError.alreadySaved }
         try await repository.audioVault.discard(draft)
         recoveredRecordings.removeAll { $0.id == draft.id }
+        refreshReviewNotice()
     }
 
     func exportBackup(to destination: URL) async throws -> PortableLibrary {

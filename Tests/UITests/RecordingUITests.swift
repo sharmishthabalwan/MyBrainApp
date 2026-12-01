@@ -160,6 +160,69 @@ final class RecordingUITests: XCTestCase {
     }
 
     @MainActor
+    private func recordThenCloseJot(_ app: XCUIApplication) {
+        record(app)
+        sleep(2)
+        app.buttons["pauseResumeRecordingButton"].tap() // generated audio is written when a stretch ends
+        sleep(1)
+        app.terminate()
+        app.launch()
+    }
+
+    /// Jot closed mid-recording: on the next launch the recording is saved by itself and a card
+    /// says so; its button opens the new note, which carries the cut-short line.
+    @MainActor
+    func testRecordingCutShortIsSavedAndTheCardOpensIt() {
+        let app = launch()
+        recordThenCloseJot(app)
+        let title = app.staticTexts["noticeTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(title.label, "Recording recovered")
+        XCTAssertTrue(app.buttons["recordNoteButton"].isHittable, "The card never covers the record control")
+        XCTAssertEqual(rows(app).count, 1)
+        capture("recovery-card-light", app)
+        XCUIDevice.shared.appearance = .dark
+        sleep(1)
+        capture("recovery-card-dark", app)
+        XCUIDevice.shared.appearance = .light
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noticeAction-recovered-'")).firstMatch
+        XCTAssertEqual(open.label, "Open note")
+        open.tap()
+        let body = app.textViews["noteContent"]
+        XCTAssertTrue(body.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue((body.value as? String ?? "").contains("because Jot was closed."), String(describing: body.value))
+        XCTAssertTrue(app.buttons["playRecordingButton"].exists)
+        capture("recovery-note", app)
+        app.buttons["backFromNoteButton"].tap()
+        XCTAssertFalse(app.staticTexts["noticeTitle"].exists, "Opening the note closes the card")
+        // Another launch creates nothing new and shows no card.
+        app.terminate(); app.launch()
+        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(rows(app).count, 1)
+        XCTAssertFalse(app.staticTexts["noticeTitle"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testLargestTextRecoveryCardAudit() throws {
+        let app = launch(["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue])
+        recordThenCloseJot(app)
+        XCTAssertTrue(app.staticTexts["noticeTitle"].waitForExistence(timeout: 30), app.debugDescription)
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'noticeAction-recovered-'")).firstMatch
+        XCTAssertTrue(open.isHittable)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'dismissNotice-'")).firstMatch.isHittable)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'dismissNotice-'")).firstMatch.label, "Dismiss")
+        capture("recovery-card-largest-text", app)
+        var findings: [String] = []
+        try app.performAccessibilityAudit(for: [.contrast, .dynamicType, .hitRegion, .sufficientElementDescription, .textClipped, .trait]) { issue in
+            findings.append("\(issue.compactDescription); id=\(issue.element?.identifier ?? "nil"); label=\(issue.element?.label ?? "nil")")
+            return true // Recorded below; reviewed in the pull request rather than hidden.
+        }
+        let report = XCTAttachment(string: findings.isEmpty ? "No findings" : findings.joined(separator: "\n"))
+        report.name = "recovery-card-audit"; report.lifetime = .keepAlways; add(report)
+        print("RECOVERY_CARD_AUDIT: \(findings)")
+    }
+
+    @MainActor
     func testDeniedMicrophoneExplainsAndRecordsNothing() {
         let app = launch(["--audio-test-denied"])
         app.buttons["recordNoteButton"].tap()
